@@ -721,6 +721,40 @@ test('setup teardowns cannot register more teardowns', async t => {
 	t.match(failures[0].err.message, /cannot be used during teardown/);
 });
 
+test('completed postcondition contexts throw when registering teardown', async t => {
+	await Promise.all(['after', 'afterEach'].map(async hook => {
+		let context;
+		await promiseEnd(new Runner({file: import.meta.url}), runner => {
+			runner.chain[hook](a => {
+				context = a;
+			});
+			runner.chain('test', a => a.pass());
+		});
+		t.throws(() => context.teardown(() => {}), {message: '`t.teardown()` cannot be used during teardown'}, hook);
+	}));
+});
+
+test('asynchronous work started during setup cleanup cannot register teardown after completion', async t => {
+	await Promise.all(['before', 'beforeEach'].map(async hook => {
+		const resume = Promise.withResolvers();
+		let lateTeardown;
+		const setup = a => {
+			const {teardown} = a;
+			const registerMore = () => teardown(() => {});
+			teardown(() => {
+				lateTeardown = resume.promise.then(registerMore);
+			});
+		};
+
+		await promiseEnd(new Runner({file: import.meta.url}), runner => {
+			runner.chain[hook](setup);
+			runner.chain('test', a => a.pass());
+		});
+		resume.resolve();
+		await t.rejects(lateTeardown, {message: '`t.teardown()` cannot be used during teardown'}, hook);
+	}));
+});
+
 test('setup execution contexts target their teardown across asynchronous operations', async t => {
 	await Promise.all(['before', 'beforeEach'].map(async hook => {
 		const events = [];
