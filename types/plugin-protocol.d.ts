@@ -473,6 +473,15 @@ export namespace Plugin {
 		readonly err: SerializedError;
 	} | {
 		/**
+		A shared worker failed. Not scoped to a test file.
+		*/
+		readonly type: 'shared-worker-error';
+		/**
+		The error.
+		*/
+		readonly err: SerializedError;
+	} | {
+		/**
 		The worker failed to run to completion.
 		*/
 		readonly type: 'worker-failed';
