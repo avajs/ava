@@ -94,7 +94,7 @@ test('forced-color logs are stripped and notices never precede TAP on stdout', a
 for (const workerArgs of [[], ['--no-worker-threads']]) {
 	const workerMode = workerArgs.length === 0 ? 'thread' : 'process';
 	for (const phase of ['before-tests', 'postcondition', 'teardown', 'test']) {
-		test(`reports ${phase} timeout without extra failure points (${workerMode} workers)`, async t => {
+		test.serial(`reports ${phase} timeout without extra failure points (${workerMode} workers)`, async t => {
 			const {exitCode, stdout, stderr} = await run(
 				['--tap', ...workerArgs, '--timeout=2s', 'lifecycle-timeout.js'],
 				{PLUGIN_TEST_PHASE: phase},
@@ -112,7 +112,7 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 	}
 
 	for (const phase of ['postcondition', 'teardown']) {
-		test(`reports process.exit(0) during ${phase} after the last test (${workerMode} workers)`, async t => {
+		test.serial(`reports process.exit(0) during ${phase} after the last test (${workerMode} workers)`, async t => {
 			const {exitCode, stdout, stderr} = await run(
 				['--tap', ...workerArgs, 'lifecycle-exit.js'],
 				{PLUGIN_TEST_PHASE: phase},
@@ -129,7 +129,7 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 		});
 	}
 
-	test(`counts TODOs without treating them as failures (${workerMode} workers)`, async t => {
+	test.serial(`counts TODOs without treating them as failures (${workerMode} workers)`, async t => {
 		const {exitCode, stdout, stderr} = await run(['--tap', ...workerArgs, 'todo.js']);
 		t.is(exitCode, 0, stderr);
 		t.regex(stdout, /^not ok 1 - later # TODO$/m);
@@ -140,7 +140,7 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 		t.regex(stdout, /^# fail 0$/m);
 	});
 
-	test(`keeps genuine failures separate from TODOs (${workerMode} workers)`, async t => {
+	test.serial(`keeps genuine failures separate from TODOs (${workerMode} workers)`, async t => {
 		const {exitCode, stdout, stderr} = await run(['--tap', ...workerArgs, 'todo.js', 'failure.js']);
 		t.is(exitCode, 1, stderr);
 		t.regex(stdout, /^1\.\.2$/m);
@@ -181,7 +181,7 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 	});
 }
 
-test('shared-worker diagnostics reach TAP even when the test passes', async t => {
+test.serial('shared-worker diagnostics reach TAP even when the test passes', async t => {
 	const {exitCode, stdout, stderr} = await run(['--tap', 'shared-worker-failure.js']);
 	t.is(exitCode, 1, stderr);
 	t.regex(stdout, /^ok \d+ - passes$/m);
