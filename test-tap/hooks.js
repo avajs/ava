@@ -1,3 +1,5 @@
+import {setImmediate as immediate} from 'node:timers/promises';
+
 import {test} from 'tap';
 
 import Runner from '../lib/runner.js';
@@ -716,7 +718,139 @@ test('setup teardowns cannot register more teardowns', async t => {
 		runner.chain('test', a => a.pass());
 	});
 	t.equal(failures.length, 1);
-	t.match(failures[0].err.formattedCause, /cannot be used during teardown/);
+	t.match(failures[0].err.message, /cannot be used during teardown/);
+});
+
+test('setup execution contexts target their teardown across asynchronous operations', async t => {
+	await Promise.all(['before', 'beforeEach'].map(async hook => {
+		const events = [];
+		let setupContext;
+		await promiseEnd(new Runner({file: import.meta.url}), runner => {
+			runner.on('stateChange', ({data: event}) => {
+				if (event.type === 'hook-finished' || event.type === 'hook-failed') {
+					events.push(event);
+				}
+			});
+			runner.chain[hook]('setup', a => {
+				setupContext = a;
+				a.context = {value: 'setup'};
+				a.plan(1);
+				a.pass();
+				const {is, log, timeout} = a;
+				const cleanup = async (...args) => {
+					t.same(args, []);
+					t.equal(a.title, hook === 'before' ? 'setup teardown' : 'setup teardown for test');
+					a.plan(2);
+					timeout(1000);
+					await immediate();
+					timeout.clear();
+					is(a.context.value, 'setup');
+					a.context = {value: 'teardown'};
+					await a.notThrowsAsync(Promise.resolve());
+					log(a.context.value);
+				};
+
+				a.teardown(cleanup);
+				a.teardown({
+					async [Symbol.asyncDispose](...args) {
+						t.same(args, []);
+						a.plan(1);
+						await Promise.resolve();
+						is(a.context.value, 'setup');
+						log('disposal');
+					},
+				});
+				log('setup');
+			});
+			runner.chain('test', a => a.pass());
+		});
+		t.same(events.map(event => event.type), ['hook-finished', 'hook-finished', 'hook-finished'], hook);
+		t.same(events.map(event => event.logs), [['setup'], ['disposal'], ['teardown']], hook);
+		t.equal(setupContext.title, hook === 'before' ? 'setup' : 'setup for test', hook);
+		t.equal(setupContext.context.value, 'teardown', hook);
+	}));
+});
+
+test('setup teardown assertion failures and plan mismatches fail only the teardown', async t => {
+	const scenarios = [
+		{
+			failure: 'assertion',
+			cleanup(a) {
+				t.throws(() => a.fail('cleanup assertion failed'));
+			},
+			message: 'cleanup assertion failed',
+		},
+		{
+			failure: 'async assertion',
+			async cleanup(a) {
+				await Promise.resolve();
+				const rejection = Promise.reject(new Error('cleanup rejected'));
+				await t.rejects(a.notThrowsAsync(rejection, 'cleanup async assertion failed'));
+			},
+			message: 'cleanup async assertion failed',
+		},
+		{
+			failure: 'plan',
+			cleanup(a) {
+				a.plan(1);
+			},
+			message: 'Planned for 1 assertion, but got 0.',
+		},
+	];
+	const runScenario = async (hook, {failure, cleanup, message}) => {
+		const events = [];
+		await promiseEnd(new Runner({file: import.meta.url}), runner => {
+			runner.on('stateChange', ({data: event}) => {
+				if (['hook-finished', 'hook-failed', 'test-passed'].includes(event.type)) {
+					events.push(event);
+				}
+			});
+			runner.chain[hook]('setup', a => {
+				a.plan(1);
+				a.pass();
+				a.teardown(() => cleanup(a));
+			});
+			runner.chain('test', a => a.pass());
+		});
+		t.same(events.map(event => event.type), ['hook-finished', 'test-passed', 'hook-failed'], `${hook}: ${failure}`);
+		t.match(events[2].err.message, message, `${hook}: ${failure}`);
+	};
+
+	await Promise.all(['before', 'beforeEach'].flatMap(hook => scenarios.map(scenario => runScenario(hook, scenario))));
+});
+
+test('teardown scopes do not redirect unrelated contexts or earlier async work', async t => {
+	const trigger = Promise.withResolvers();
+	const failures = [];
+	let setupContext;
+	await promiseEnd(new Runner({file: import.meta.url}), runner => {
+		runner.on('stateChange', ({data: event}) => {
+			if (event.type === 'hook-failed') {
+				failures.push(event);
+			}
+		});
+		runner.chain.before('setup', a => {
+			setupContext = a;
+			const earlierWork = trigger.promise.then(() => {
+				t.equal(a.title, 'setup');
+			});
+			a.teardown(async () => {
+				a.plan(1);
+				trigger.resolve();
+				await earlierWork;
+				a.is(a.title, 'setup teardown');
+			});
+		});
+		runner.chain.before('other setup', a => {
+			a.teardown(() => {
+				t.equal(setupContext.title, 'setup');
+				a.is(a.title, 'other setup teardown');
+			});
+		});
+		runner.chain('test', a => a.pass());
+	});
+	t.same(failures, []);
+	t.equal(setupContext.title, 'setup');
 });
 
 test('beforeEach teardowns are isolated between concurrent tests', async t => {
@@ -728,7 +862,11 @@ test('beforeEach teardowns are isolated between concurrent tests', async t => {
 			const resource = {};
 			resources.add(resource);
 			a.context.resource = resource;
-			a.teardown(() => {
+			a.teardown(async () => {
+				const {title} = a;
+				await immediate();
+				a.is(a.title, title);
+				a.is(a.context.resource, resource);
 				t.ok(resources.delete(resource));
 			});
 		});

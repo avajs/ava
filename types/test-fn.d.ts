@@ -75,6 +75,9 @@ run serially in reverse registration order. Async disposal takes precedence.
 
 In tests cleanup runs before `afterEach` postconditions. In `beforeEach` functions it runs after
 the test's postconditions. In `before` functions it runs after the file's postconditions.
+
+During setup cleanup, the setup's execution context targets the teardown, including across
+asynchronous operations. Assertions, logs, plans, and timeouts apply to the teardown.
 */
 export type TeardownFn = (fn: (() => Promise<void>) | (() => void) | Disposable | AsyncDisposable) => void;
 

@@ -46,7 +46,9 @@ The lifetime depends on where you register the teardown:
 
 Within each lifetime, teardowns run serially in reverse registration order. Register cleanup as soon as a resource is acquired: already registered teardowns run even if a later setup step, test, or postcondition fails. Cleanup continues if a teardown throws or rejects. Test teardown failures fail the test; setup teardown failures are reported under the setup function's title.
 
-You cannot perform assertions using the `t` object or register additional teardowns from inside cleanup. `t.teardown()` is not supported in `after` or `afterEach` postconditions, including their `.always` variants. Returning a disposable from a setup or postcondition function does not register it for cleanup.
+Inside cleanup registered by `before` or `beforeEach`, the setup's `t` object refers to the teardown's execution context, including across asynchronous operations. Assertions, logs, assertion plans, and timeouts apply to that teardown, not the completed setup function. This also applies to methods captured from `t` during setup.
+
+Test teardowns continue to use the test's execution context; assertions are not supported during test cleanup. You cannot register additional teardowns from inside cleanup. `t.teardown()` is not supported in `after` or `afterEach` postconditions, including their `.always` variants. Returning a disposable from a setup or postcondition function does not register it for cleanup.
 
 ```js
 test.beforeEach(async t => {
