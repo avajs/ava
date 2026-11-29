@@ -294,9 +294,10 @@ not ok 35 - unhandled-rejection.js exited with a non-zero exit code: 1
 ---tty-stream-chunk-separator
 
 1..35
-# tests 34
+# tests 35
 # pass 8
 # skip 1
-# fail 26
+# todo 1
+# fail 25
 
 ---tty-stream-chunk-separator

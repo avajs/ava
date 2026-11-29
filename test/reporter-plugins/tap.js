@@ -72,6 +72,9 @@ for (const [title, args, setting, enabled] of [
 
 		t.regex(stdout, /# pass 1/);
 		t.regex(stdout, /# skip 1/);
+		t.regex(stdout, /^# tests 3$/m);
+		t.regex(stdout, /^# todo 1$/m);
+		t.regex(stdout, /^# fail 0$/m);
 		t.regex(stdout, /not ok \d+ - todo # TODO/);
 		t.false(stdout.includes('worker stdout'));
 		t.regex(stderr, /worker stdout/);
@@ -89,6 +92,64 @@ test('forced-color logs are stripped and notices never precede TAP on stdout', a
 });
 
 for (const workerArgs of [[], ['--no-worker-threads']]) {
+	const workerMode = workerArgs.length === 0 ? 'thread' : 'process';
+	for (const phase of ['before-tests', 'postcondition', 'teardown', 'test']) {
+		test.serial(`reports ${phase} timeout without extra failure points (${workerMode} workers)`, async t => {
+			const {exitCode, stdout, stderr} = await run(
+				['--tap', ...workerArgs, '--timeout=2s', 'lifecycle-timeout.js'],
+				{PLUGIN_TEST_PHASE: phase},
+			);
+			const passed = phase === 'postcondition' || phase === 'teardown' ? 1 : 0;
+			t.is(exitCode, 1, stderr);
+			t.regex(stdout, /not ok \d+ - /);
+			t.regex(stdout, /Exited because no new tests completed within the last 2000ms of inactivity/);
+			t.regex(stdout, new RegExp(String.raw`^1\.\.${passed + 1}$`, 'm'));
+			t.regex(stdout, new RegExp(`^# tests ${passed + 1}$`, 'm'));
+			t.regex(stdout, new RegExp(`^# pass ${passed}$`, 'm'));
+			t.regex(stdout, /^# fail 1$/m);
+			t.is((stdout.match(/^not ok /gm) ?? []).length, 1);
+		});
+	}
+
+	for (const phase of ['postcondition', 'teardown']) {
+		test.serial(`reports process.exit(0) during ${phase} after the last test (${workerMode} workers)`, async t => {
+			const {exitCode, stdout, stderr} = await run(
+				['--tap', ...workerArgs, 'lifecycle-exit.js'],
+				{PLUGIN_TEST_PHASE: phase},
+			);
+			t.is(exitCode, 1, stderr);
+			t.regex(stdout, /^ok 1 - passes$/m);
+			t.regex(stdout, /^not ok 2 - Exiting due to process\.exit\(\) when running lifecycle-exit\.js$/m);
+			t.regex(stdout, /^\s+at: /m);
+			t.regex(stdout, /lifecycle-exit\.js:\d+:\d+/);
+			t.regex(stdout, /^1\.\.2$/m);
+			t.regex(stdout, /^# tests 2$/m);
+			t.regex(stdout, /^# pass 1$/m);
+			t.regex(stdout, /^# fail 1$/m);
+		});
+	}
+
+	test.serial(`counts TODOs without treating them as failures (${workerMode} workers)`, async t => {
+		const {exitCode, stdout, stderr} = await run(['--tap', ...workerArgs, 'todo.js']);
+		t.is(exitCode, 0, stderr);
+		t.regex(stdout, /^not ok 1 - later # TODO$/m);
+		t.regex(stdout, /^1\.\.1$/m);
+		t.regex(stdout, /^# tests 1$/m);
+		t.regex(stdout, /^# pass 0$/m);
+		t.regex(stdout, /^# todo 1$/m);
+		t.regex(stdout, /^# fail 0$/m);
+	});
+
+	test.serial(`keeps genuine failures separate from TODOs (${workerMode} workers)`, async t => {
+		const {exitCode, stdout, stderr} = await run(['--tap', ...workerArgs, 'todo.js', 'failure.js']);
+		t.is(exitCode, 1, stderr);
+		t.regex(stdout, /^1\.\.2$/m);
+		t.regex(stdout, /^# tests 2$/m);
+		t.regex(stdout, /^# pass 0$/m);
+		t.regex(stdout, /^# todo 1$/m);
+		t.regex(stdout, /^# fail 1$/m);
+	});
+
 	test(`counts setup teardown failures in the TAP plan (${workerArgs.length === 0 ? 'thread' : 'process'} workers)`, async t => {
 		const {exitCode, stdout, stderr} = await run(['--tap', ...workerArgs, 'teardown-failure.js']);
 		t.is(exitCode, 1, stderr);
@@ -119,6 +180,19 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 		t.false(stderr.includes('Plugin tap:'));
 	});
 }
+
+test.serial('shared-worker diagnostics reach TAP even when the test passes', async t => {
+	const {exitCode, stdout, stderr} = await run(['--tap', 'shared-worker-failure.js']);
+	t.is(exitCode, 1, stderr);
+	t.regex(stdout, /^ok \d+ - passes$/m);
+	t.regex(stdout, /^not ok \d+ - Error in shared worker$/m);
+	t.regex(stdout, /Shared worker diagnostic: crash/);
+	t.regex(stdout, /_shared-worker-failure\.js:\d+:\d+/);
+	t.regex(stdout, /^1\.\.2$/m);
+	t.regex(stdout, /^# tests 2$/m);
+	t.regex(stdout, /^# pass 1$/m);
+	t.regex(stdout, /^# fail 1$/m);
+});
 
 test('missing imports produce a TAP crash rather than crashing the plugin', async t => {
 	const {exitCode, stdout, stderr} = await run(['--tap', 'no-tests.js']);

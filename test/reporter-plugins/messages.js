@@ -52,6 +52,19 @@ test('lifecycle events are renamed without changing internal events', t => {
 	}
 });
 
+test('shared-worker failures retain diagnostics across the plugin boundary', t => {
+	const error = {
+		type: 'native',
+		name: 'Error',
+		message: 'shared worker failed',
+		originalError: new Error('shared worker failed'),
+	};
+	const event = {type: 'shared-worker-error', err: error, internal: true};
+	const translated = structuredClone(runEvent(event, {}));
+	t.deepEqual(translated, {type: 'shared-worker-error', err: error});
+	t.is(event.internal, true);
+});
+
 test('run-end includes totals and exit information without per-file stats', t => {
 	const totals = {
 		files: 2, failedTests: 1, remainingTests: 0, passedTests: 2, passedKnownFailingTests: 1, skippedTests: 1, todoTests: 1,
