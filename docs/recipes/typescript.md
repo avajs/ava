@@ -46,6 +46,8 @@ If you're using TypeScript features that aren't erasable, you'll have to fall ba
 
 [![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz_small.svg)](https://stackblitz.com/github/avajs/ava/tree/main/examples/typescript-build?file=source%2Ftest.ts&terminal=test&view=editor)
 
+To [select tests by line number](../05-command-line.md#running-tests-at-specific-line-numbers), use a version of `@ava/typescript` that supports source-line selection and enable the TypeScript `sourceMap` option. Pass the original TypeScript file and line number, for example `npx ava source/test.ts:11`.
+
 **You can use loaders, but you're largely on your own. [Please post questions to our Discussions forum if you're stuck](https://github.com/avajs/ava/discussions/categories/q-a).**
 
 [![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz_small.svg)](https://stackblitz.com/github/avajs/ava/tree/main/examples/typescript-loader?file=source%2Ftest.ts&terminal=test&view=editor)
