@@ -236,6 +236,10 @@ $ npx ava --tap | npx tap-nyan
 
 <img src="../media/tap-reporter.png" width="420">
 
+The final plan and `# tests` summary count all emitted test points, including skipped tests, TODOs, and lifecycle failures. TODOs are reported separately as `# todo`, not included in `# fail`.
+
+Timeouts and unexpected `process.exit()` calls produce failing points even when no tests are pending. Shared-worker failures also produce failing points with their error diagnostics.
+
 Please note that the TAP reporter is unavailable when using [watch mode](./recipes/watch-mode.md).
 
 ## Node arguments
