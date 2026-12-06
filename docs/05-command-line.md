@@ -2,6 +2,14 @@
 
 Translations: [Français](https://github.com/avajs/ava-docs/blob/main/fr_FR/docs/05-command-line.md)
 
+## Related Tests
+
+Use `ava related <source-files...>` for a one-shot run, for example with lint-staged, or `ava related src/source.js --watch` to keep watching the selected tests. Source paths are literal existing files, relative to the current working directory or absolute paths. Bare `ava` and `ava <test-file-patterns...>` retain their usual behavior. There is no `related` configuration option.
+
+AVA selects configured tests importing these files directly or transitively, including a source that is itself a test and tests that import it. Watch mode fixes this test-file set at startup and reruns its tests as their dependencies change; unrelated tests remain excluded. Restart to recompute the selection after changing the source list or dependency graph.
+
+Valid sources without related tests report that result and exit successfully. Missing paths, directories, missing arguments and a project without configured tests remain errors. Analysis uses the existing static exact-import tracer without executing sources. Installed dependencies are not traversed. Unresolved imports visibly fall back to all configured tests. Computed imports and runtime-only dependencies may not be detectable; use a full test run when static analysis is insufficient.
+
 ```console
 ava [<pattern>...]
 ava debug [<pattern>...]

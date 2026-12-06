@@ -26,8 +26,8 @@ exports.assert = (t, logFile, buffer) => {
 		existing = buffer;
 	}
 
-	const expected = existing.toString('utf8');
-	const actual = buffer.toString('utf8');
+	const expected = exports.sanitizers.nodeParserLocation(existing.toString('utf8'));
+	const actual = exports.sanitizers.nodeParserLocation(buffer.toString('utf8'));
 	if (actual === expected) {
 		t.pass();
 	} else {
@@ -47,6 +47,7 @@ exports.sanitizers = {
 	experimentalWarning: string => string.replaceAll(/^\(node:\d+\) ExperimentalWarning.+\n/g, ''),
 	lineEndings: string => string.replaceAll('\r\n', '\n'),
 	libLineNumbers: string => string.replaceAll(/\((\/lib\/.+\.js):\d+:\d+\)/g, '($1)'),
+	nodeParserLocation: string => string.replaceAll(/compileSourceTextModule \(node:internal\/modules\/esm\/utils:\d+:\d+\)/g, 'compileSourceTextModule (node:internal/modules/esm/utils)'),
 	// The following are injected by tap@18.
 	posix: string => string.replaceAll('\\', '/'),
 	tapLoaders: string => string.replaceAll(/.+(Module\._compile|node_modules.pirates|require\.extensions).+\r?\n/g, ''),
