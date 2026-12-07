@@ -28,7 +28,19 @@ When used in `test.afterEach()` or `test.afterEach.always()` postconditions, thi
 
 ## `t.log(...values)`
 
-Log values contextually alongside the test result instead of immediately printing them to `stdout`. Behaves somewhat like `console.log`, but without support for placeholder tokens.
+Log values contextually alongside the test result instead of immediately printing them to `stdout`. Behaves somewhat like `console.log`, formatting non-string values with [Concordance](https://github.com/concordancejs/concordance).
+
+When the first argument is a string and additional arguments are provided, the following placeholder tokens are supported:
+
+- `%s` — String.
+- `%d` — Number.
+- `%i` — Integer.
+- `%f` — Floating-point value.
+- `%j` — JSON. Replaced with `'[Circular]'` if the argument contains circular references.
+- `%o`, `%O` — Object formatted with Concordance.
+- `%%` — Single percent sign (`'%'`). Does not consume an argument.
+
+Unmatched and unsupported placeholder tokens remain unchanged. Unconsumed arguments are appended separated by spaces, with non-string values formatted using Concordance.
 
 ## `t.plan(count)`
 
