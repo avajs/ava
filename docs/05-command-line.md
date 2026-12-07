@@ -208,6 +208,17 @@ npx ava test.js:3 test2.js:4,7-9
 
 When running a file with and without line numbers, line numbers take precedence.
 
+## Randomizing the test file order
+
+Test files are started in the order they were selected. Pass `--random-order` to shuffle that order, or `--seed=<number>` to shuffle it reproducibly:
+
+```console
+npx ava --random-order
+npx ava --seed=1234
+```
+
+`--random-order` prints the seed it picked, so a failure that only shows up in a random run can be reproduced by passing that number back with `--seed`. Files with known failures are still started first; the seed only reorders the files within that selection.
+
 ## Resetting AVA's cache
 
 AVA maintains some temporary state. You can clear this state by running:
