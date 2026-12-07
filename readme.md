@@ -110,6 +110,15 @@ Run with the `--watch` flag to enable AVA's [watch mode](docs/recipes/watch-mode
 npx ava --watch
 ```
 
+Test files are started in the order they were selected. Use `--seed` to randomize that order reproducibly, or `--random-order` to randomize it and print the seed:
+
+```console
+npx ava --seed=1234
+npx ava --random-order
+```
+
+`--random-order` prints a line like `test order seed: 1234`. Passing that number back with `--seed` reproduces the same order, which is how a failure that only happens in a random run can be debugged. Files with known failures are still started first; the seed reorders the files within that selection.
+
 ## Supported Node.js versions
 
 AVA supports the latest release of any major version that [is supported by Node.js itself](https://github.com/nodejs/Release#release-schedule). Read more in our [support statement](docs/support-statement.md).
