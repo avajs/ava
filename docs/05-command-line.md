@@ -37,6 +37,10 @@ Options:
       --no-worker-threads  Don't use worker threads                    [boolean]
       --node-arguments     Additional Node.js arguments for launching worker
                            processes (specify as a single string)       [string]
+      --randomize          Randomize the order in which test files and tests
+                           run                                           [boolean]
+      --seed               Seed for randomized test order (implies
+                           --randomize)                                   [string]
   -s, --serial             Run tests serially                          [boolean]
   -t, --tap                Generate TAP output                         [boolean]
   -T, --timeout            Set global timeout (milliseconds or human-readable,
@@ -207,6 +211,34 @@ npx ava test.js:3 test2.js:4,7-9
 ```
 
 When running a file with and without line numbers, line numbers take precedence.
+
+## Randomizing test order
+
+By default AVA runs test files and tests in a deterministic order. You can randomize the order using the `--randomize` flag, or by setting `randomize: true` in the [configuration](./06-configuration.md#options). This can help surface tests that incorrectly depend on running in a particular order, or on state left behind by other tests.
+
+```console
+npx ava --randomize
+```
+
+When randomization is enabled, AVA first assigns test files to shards (when running a [parallel build](./recipes/splitting-tests-ci.md)) and then randomizes the file order within each shard. Within each file, the order in which concurrent tests start is randomized. Tests declared with `.serial` are not shuffled: they retain their declared order. Hooks and other lifecycle functions, test filtering, `--serial` and snapshot behavior are unaffected.
+
+Randomization is driven by a seed. If you don't provide one, AVA generates a seed and reports it in the output:
+
+```console
+Test order randomized with seed: 1306366907
+```
+
+Pass the seed to reproduce the exact same order, for instance to reproduce a failure found by a randomized run:
+
+```console
+npx ava --seed=1306366907
+```
+
+`--seed` implies `--randomize`. The seed is a CLI-only option: it cannot be set in the configuration file. The same seed reproduces the file order for the same shard and test selection, and the test order within a file — even when that file is run on its own. The seeded order does not depend on the directory the project is checked out to, nor on AVA's failing-test cache.
+
+In [watch mode](./recipes/watch-mode.md), the seed is generated once when the watcher starts and reused for reruns. An explicitly provided seed remains fixed.
+
+Note that randomization determines the order in which files and tests start. It does not change the timing or interleaving of tests that run concurrently in separate worker processes.
 
 ## Resetting AVA's cache
 
