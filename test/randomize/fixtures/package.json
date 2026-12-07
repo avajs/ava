@@ -1,0 +1,11 @@
+{
+	"type": "module",
+	"ava": {
+		"files": [
+			"a.js",
+			"b.js",
+			"c.js",
+			"d.js"
+		]
+	}
+}
