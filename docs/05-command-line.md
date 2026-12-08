@@ -37,6 +37,11 @@ Options:
       --no-worker-threads  Don't use worker threads                    [boolean]
       --node-arguments     Additional Node.js arguments for launching worker
                            processes (specify as a single string)       [string]
+      --randomize          Randomize the order of tests within each test file
+                                                                       [boolean]
+      --seed               Seed for the randomized test order, which also
+                           enables randomization (a random seed is generated
+                           if not provided)                              [string]
   -s, --serial             Run tests serially                          [boolean]
   -t, --tap                Generate TAP output                         [boolean]
   -T, --timeout            Set global timeout (milliseconds or human-readable,
