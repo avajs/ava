@@ -150,6 +150,33 @@ export default ({projectDir}) => {
 };
 ```
 
+### Type-checked configuration
+
+Import `defineConfig()` from `ava/config` to get autocompletion and type checking for your `ava.config.js` or `ava.config.mjs` file:
+
+```js
+import {defineConfig} from 'ava/config';
+
+export default defineConfig({
+	files: ['test/**/*'],
+	environmentVariables: {
+		MY_ENVIRONMENT_VARIABLE: 'some value'
+	}
+});
+```
+
+`defineConfig()` returns what you give it, so you can also use it for a promise or for a factory function. The `Config` type is exported as well, for instance to type a function that builds your configuration.
+
+```js
+import {defineConfig} from 'ava/config';
+
+export default defineConfig(({projectDir}) => {
+	return {
+		files: [`${projectDir}/test/**/*`]
+	};
+});
+```
+
 ## Alternative configuration files
 
 The [CLI] lets you specify a specific configuration file, using the `--config` flag. Prefer a `.js` file. Use `.mjs` only when your project does not already treat `.js` files as ESM.
