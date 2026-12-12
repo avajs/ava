@@ -828,6 +828,22 @@ test('.like()', t => {
 	fails(t, () => assertions.like([1, 2, 3], [1, , 4]));
 	fails(t, () => assertions.like([1, 2], [1, 2, 3]));
 
+	passes(t, () => assertions.like({name: 'foo', source: 'foo comes from bar'}, {name: 'foo', source: /foo comes from/}));
+	passes(t, () => assertions.like({nested: {avatar: 'https://example.com/npm-avatar.png'}}, {nested: {avatar: /npm-avatar/}}));
+	passes(t, () => assertions.like(['foo bar', 'baz'], [/foo/]));
+	passes(t, () => assertions.like({pattern: /foo/}, {pattern: /foo/}));
+
+	fails(t, () => assertions.like({name: 'bar'}, {name: /foo/}));
+	fails(t, () => assertions.like({count: 42}, {count: /42/}));
+	fails(t, () => assertions.like({pattern: /foo/}, {pattern: 'foo'}));
+	fails(t, () => assertions.like({pattern: /bar/}, {pattern: /foo/}));
+
+	passes(t, () => {
+		const pattern = /foo/g;
+		assertions.like({name: 'foo'}, {name: pattern});
+		return assertions.like({name: 'foo'}, {name: pattern});
+	});
+
 	t.end();
 });
 

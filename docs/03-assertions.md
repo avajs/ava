@@ -147,7 +147,7 @@ Assert that `actual` is like `selector`. This is a variant of `.deepEqual()`, ho
 
 Instead AVA derives a *comparable* value from `actual`, recursively based on the enumerable shape of `selector`. This value is then compared to `selector` using `.deepEqual()`.
 
-Any values in `selector` that are not arrays or regular objects should be deeply equal to the corresponding values in `actual`.
+Any values in `selector` that are not arrays or regular objects should be deeply equal to the corresponding values in `actual`. The one exception is a regular expression, which is matched against a string value in `actual`, so `t.like(user, {avatar: /npm-avatar/})` passes when `user.avatar` is a string containing `npm-avatar`. If the corresponding value is itself a regular expression, the two must still be deeply equal.
 
 In the following example, the `map` property of `actual` must be deeply equal to that of `selector`. However `nested.qux` is ignored, because it's not in `selector`.
 
