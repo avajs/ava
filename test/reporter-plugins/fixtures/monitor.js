@@ -5,7 +5,7 @@ import workerThreads from 'node:worker_threads';
 import ReporterHost from '../../../lib/plugin-support/reporter-host.js';
 
 if (process.env.PLUGIN_TEST_SCENARIO === 'flush-hang') {
-	const interruptFlush = ReporterHost.prototype.interruptFlush;
+	const {interruptFlush} = ReporterHost.prototype;
 	ReporterHost.prototype.interruptFlush = function () {
 		process.stderr.write('reporter-plugin-interrupted\n');
 		return interruptFlush.call(this);
