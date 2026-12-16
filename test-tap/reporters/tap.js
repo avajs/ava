@@ -10,6 +10,14 @@ import TTYStream from '../helper/tty-stream.js';
 
 fixReporterEnv();
 
+test('normalizes Node-internal locations without changing application locations', t => {
+	t.equal(
+		report.sanitizers.nodeInternalLineNumbers('at node:internal/modules/esm/utils:356:16\nat /app/test.js:3:1'),
+		'at node:internal/modules/esm/utils\nat /app/test.js:3:1',
+	);
+	t.end();
+});
+
 test(async t => {
 	const {default: TapReporter} = await import('../../lib/reporters/tap.js');
 
@@ -26,6 +34,7 @@ test(async t => {
 				report.sanitizers.esmLoader,
 				report.sanitizers.experimentalWarning,
 				report.sanitizers.libLineNumbers,
+				report.sanitizers.nodeInternalLineNumbers,
 				report.sanitizers.posix,
 				report.sanitizers.tapLoaders,
 				report.sanitizers.timers,
