@@ -61,3 +61,8 @@ test('nested call is selected', async t => {
 	t.snapshot(result.stats.todo, 'no todo tests are selected');
 	t.snapshot(result.stats.passed, 'selected tests pass');
 });
+
+test('selects tests registered by a helper across a native callback', async t => {
+	const result = await fixture(['matrix.js:5']);
+	t.deepEqual(result.stats.passed.map(item => item.title), ['one', 'two']);
+});
