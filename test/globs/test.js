@@ -31,6 +31,15 @@ test('files can be filtered by directory', async t => {
 	t.snapshot(result.stats.passed);
 });
 
+test('files can be filtered by the project directory', async t => {
+	const options = {
+		cwd: resolveFixtureDirectory('filter-by-project-directory'),
+	};
+
+	const result = await fixture(['./'], options);
+	t.snapshot(result.stats.passed);
+});
+
 test('additional files can be provided', async t => {
 	const options = {
 		cwd: resolveFixtureDirectory('treat-patterns-as-files'),
