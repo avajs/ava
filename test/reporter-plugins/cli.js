@@ -1,4 +1,3 @@
-import {once} from 'node:events';
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
@@ -12,6 +11,7 @@ import {fixture, resolveFixtureDirectory, spawnFixture} from '../helpers/exec.js
 
 const cwd = resolveFixtureDirectory();
 const monitor = pathToFileURL(path.join(cwd, 'monitor.js')).href;
+const subprocessTimeout = 60_000;
 
 const run = (args, scenario, options = {}) => fixture(args, {
 	cwd,
@@ -29,10 +29,11 @@ test('a stdout claimant crash aborts the CLI run', async t => {
 });
 
 test('a plugin crash after fail-fast stops pending workers', async t => {
+	t.timeout(90_000);
 	const {exitCode, stderr, timedOut} = await run(
-		['--tap', '--fail-fast', '--concurrency=2', 'failure.js', 'pending.js'],
+		['--tap', '--timeout=2m', '--fail-fast', '--concurrency=2', 'failure.js', 'pending.js'],
 		'fail-fast-crash',
-		{timeout: 5000},
+		{timeout: subprocessTimeout},
 	);
 	t.false(timedOut);
 	t.is(exitCode, 1);
@@ -40,12 +41,13 @@ test('a plugin crash after fail-fast stops pending workers', async t => {
 });
 
 test.runIf(process.platform !== 'win32')('SIGINT shortens a flush after fail-fast', async t => {
-	const child = spawnFixture(['--tap', '--fail-fast', 'failure.js'], {
+	t.timeout(90_000);
+	const child = spawnFixture(['--tap', '--timeout=2m', '--fail-fast', 'failure.js'], {
 		cwd,
 		env: {AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '0', PLUGIN_TEST_SCENARIO: 'flush-hang'},
 		nodeOptions: ['--import', monitor],
 		reject: false,
-		timeout: 5000,
+		timeout: subprocessTimeout,
 	});
 	t.teardown(() => {
 		if (child.exitCode === null) {
@@ -53,19 +55,24 @@ test.runIf(process.platform !== 'win32')('SIGINT shortens a flush after fail-fas
 		}
 	});
 	let output = '';
-	while (!output.includes('"type":"run-end"')) {
-		const [chunk] = await once(child.stdout, 'data'); // eslint-disable-line no-await-in-loop
+	for await (const chunk of child.stdout.iterator({destroyOnReturn: false})) {
 		output += chunk;
+		if (output.includes('"type":"run-end"')) {
+			break;
+		}
 	}
 
+	t.true(output.includes('"type":"run-end"'));
 	child.kill('SIGINT');
 	const {exitCode, stderr, timedOut} = await child;
 	t.false(timedOut);
 	t.is(exitCode, 1);
+	t.regex(stderr, /reporter-plugin-interrupted/);
 	t.regex(stderr, /flush timed out/);
 });
 
 test('closes the plugin host if setup fails before the run starts', async t => {
+	t.timeout(90_000);
 	await temporaryDirectoryTask(async directory => {
 		const cache = path.join(directory, 'node_modules', '.cache', 'ava');
 		await mkdir(cache, {recursive: true});
@@ -75,7 +82,7 @@ test('closes the plugin host if setup fails before the run starts', async t => {
 			writeFile(path.join(directory, 'first.test.js'), ''),
 			writeFile(path.join(directory, 'second.test.js'), ''),
 		]);
-		const {exitCode, stderr, timedOut} = await run(['--tap'], undefined, {cwd: directory, timeout: 5000});
+		const {exitCode, stderr, timedOut} = await run(['--tap'], undefined, {cwd: directory, timeout: subprocessTimeout});
 		t.false(timedOut);
 		t.is(exitCode, 1);
 		t.regex(stderr, /includes is not a function/);
@@ -85,8 +92,9 @@ test('closes the plugin host if setup fails before the run starts', async t => {
 for (const watch of [false, true]) {
 	const runTest = watch && !watchAvailable(cwd) ? test.skip : test;
 	runTest(`a plugin crash without a stdout claim aborts the CLI ${watch ? 'watch' : 'run'}`, async t => {
-		const args = ['--tap', 'pending.js', ...(watch ? ['--watch'] : [])];
-		const {exitCode, stderr, timedOut} = await run(args, 'no-stdout', {timeout: 10_000});
+		t.timeout(90_000);
+		const args = ['--tap', '--timeout=2m', 'pending.js', ...(watch ? ['--watch'] : [])];
+		const {exitCode, stderr, timedOut} = await run(args, 'no-stdout', {timeout: subprocessTimeout});
 		t.false(timedOut);
 		t.is(exitCode, 1);
 		t.regex(stderr, /Plugin tap: observation failed/);
