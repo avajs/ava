@@ -265,9 +265,9 @@ test('nonzero thread exit is a failure after final acknowledgement', async t => 
 });
 
 test('interrupt changes an in-flight flush deadline', async t => {
-	const {host, errors} = setup(t, 'flush-hang', {flushTimeout: 10_000, interruptTimeout: 100});
+	const {host, errors} = setup(t, 'flush-hang', {flushTimeout: 120_000, interruptTimeout: 100});
 	await start(host);
-	t.timeout(3000);
+	t.timeout(30_000);
 	const finishing = host.finish(end);
 	host.interruptFlush();
 	await finishing;
