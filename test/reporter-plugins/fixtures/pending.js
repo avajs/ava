@@ -5,6 +5,6 @@ import test from '../../../entrypoints/main.js';
 
 test('pending', async t => {
 	process.stderr.write('waiting-for-interrupt\n');
-	await setTimeout(60_000);
+	await setTimeout(300_000);
 	t.pass();
 });
