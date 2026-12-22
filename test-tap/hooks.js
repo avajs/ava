@@ -77,6 +77,50 @@ test('after not run if test failed', t => {
 	});
 });
 
+test('after not run if a serial test failed', t => {
+	t.plan(2);
+
+	const array = [];
+	return promiseEnd(new Runner({file: import.meta.url}), runner => {
+		runner.on('stateChange', ({data: evt}) => {
+			if (evt.type === 'test-failed') {
+				t.pass();
+			}
+		});
+
+		runner.chain.after(() => {
+			array.push('a');
+		});
+
+		runner.chain.serial('failing', () => {
+			throw new Error('something went wrong');
+		});
+
+		runner.chain.serial('passing', a => a.pass());
+	}).then(() => {
+		t.strictSame(array, []);
+	});
+});
+
+test('after not run if a serial test failed, even if concurrent tests passed', t => {
+	t.plan(1);
+
+	const array = [];
+	return promiseEnd(new Runner({file: import.meta.url}), runner => {
+		runner.chain.after(() => {
+			array.push('a');
+		});
+
+		runner.chain.serial('failing', () => {
+			throw new Error('something went wrong');
+		});
+
+		runner.chain('passing', a => a.pass());
+	}).then(() => {
+		t.strictSame(array, []);
+	});
+});
+
 test('after.always run even if test failed', t => {
 	t.plan(2);
 
