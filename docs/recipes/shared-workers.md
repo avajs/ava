@@ -226,10 +226,10 @@ The most recently registered function is called first, and so forth. Functions e
 More interestingly, a wrapped teardown function is returned so that you can call it manually. AVA still ensures the function only runs once.
 
 ```js
-export default ({negotiateProtocol}) => {
+export default async ({negotiateProtocol}) => {
   const main = negotiateProtocol(['ava-4']).ready();
 
-  for await (const worker of testWorkers) {
+  for await (const worker of main.testWorkers()) {
     counters.set(worker, 0);
     const teardown = worker.teardown(() => {
       counters.delete(worker);
