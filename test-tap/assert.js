@@ -1538,7 +1538,7 @@ test('.snapshot()', async t => {
 		failsWith(t, () => failingAssertions.snapshot({foo: 'not bar'}), {
 			assertion: 't.snapshot()',
 			message: 'Did not match snapshot',
-			formattedDetails: [{label: 'Difference (- actual, + expected):', formatted: '  {\n-   foo: \'not bar\',\n+   foo: \'bar\',\n  }'}],
+			formattedDetails: [{label: 'Difference (- actual, + snapshot):', formatted: '  {\n-   foo: \'not bar\',\n+   foo: \'bar\',\n  }'}],
 		});
 	}
 
@@ -1551,7 +1551,7 @@ test('.snapshot()', async t => {
 		failsWith(t, () => failingAssertions.snapshot({foo: 'not bar'}, 'my message'), {
 			assertion: 't.snapshot()',
 			message: 'my message',
-			formattedDetails: [{label: 'Difference (- actual, + expected):', formatted: '  {\n-   foo: \'not bar\',\n+   foo: \'bar\',\n  }'}],
+			formattedDetails: [{label: 'Difference (- actual, + snapshot):', formatted: '  {\n-   foo: \'not bar\',\n+   foo: \'bar\',\n  }'}],
 		});
 	}
 
