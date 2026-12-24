@@ -152,21 +152,27 @@ test('snapshot failures label the diff legend with + snapshot while regular asse
 		},
 	});
 
-	t.throws(() => {
+	let snapshotError;
+	try {
 		assertions.snapshot({foo: 'not bar'});
-	}, error => {
-		t.equal(error.assertion, 't.snapshot()');
-		t.equal(stripVTControlCharacters(error.formattedDetails[0].label), 'Difference (- actual, + snapshot):');
-		return true;
-	});
+	} catch (error) {
+		snapshotError = error;
+	}
 
-	t.throws(() => {
+	t.ok(snapshotError);
+	t.equal(snapshotError.assertion, 't.snapshot()');
+	t.equal(stripVTControlCharacters(snapshotError.formattedDetails[0].label), 'Difference (- actual, + snapshot):');
+
+	let deepEqualError;
+	try {
 		assertions.deepEqual({foo: 'not bar'}, {foo: 'bar'});
-	}, error => {
-		t.equal(error.assertion, 't.deepEqual()');
-		t.equal(stripVTControlCharacters(error.formattedDetails[0].label), 'Difference (- actual, + expected):');
-		return true;
-	});
+	} catch (error) {
+		deepEqualError = error;
+	}
+
+	t.ok(deepEqualError);
+	t.equal(deepEqualError.assertion, 't.deepEqual()');
+	t.equal(stripVTControlCharacters(deepEqualError.formattedDetails[0].label), 'Difference (- actual, + expected):');
 
 	t.end();
 });
@@ -221,7 +227,12 @@ test('default reporter renders snapshot diff legend with + snapshot', async t =>
 	}
 
 	await harness.emit(fileA, {type: 'declared-test', title: 'matches snapshot'});
-	await harness.emit(fileA, {type: 'selected-test', title: 'matches snapshot', skip: false, todo: false});
+	await harness.emit(fileA, {
+		type: 'selected-test',
+		title: 'matches snapshot',
+		skip: false,
+		todo: false,
+	});
 	await harness.emit(fileA, {
 		type: 'test-failed',
 		title: 'matches snapshot',

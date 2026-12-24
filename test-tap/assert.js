@@ -1697,7 +1697,7 @@ test('.snapshot() with formatAsCodeBlock option', t => {
 		failsWith(t, () => a.snapshot('world', {formatAsCodeBlock: true}), {
 			assertion: 't.snapshot()',
 			message: 'Did not match snapshot',
-			formattedDetails: [{label: 'Difference (- actual, + expected):', formatted: /.+/}],
+			formattedDetails: [{label: 'Difference (- actual, + snapshot):', formatted: /.+/}],
 		});
 	}
 
