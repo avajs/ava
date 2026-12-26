@@ -38,9 +38,9 @@ Options:
       --node-arguments     Additional Node.js arguments for launching worker
                            processes (specify as a single string)       [string]
       --randomize          Randomize the order in which test files and tests
-                           run                                           [boolean]
+                           run                                         [boolean]
       --seed               Seed for randomized test order (implies
-                           --randomize)                                   [string]
+                           --randomize)                                 [string]
   -s, --serial             Run tests serially                          [boolean]
   -t, --tap                Generate TAP output                         [boolean]
   -T, --timeout            Set global timeout (milliseconds or human-readable,
@@ -220,7 +220,9 @@ By default AVA runs test files and tests in a deterministic order. You can rando
 npx ava --randomize
 ```
 
-When randomization is enabled, AVA first assigns test files to shards (when running a [parallel build](./recipes/splitting-tests-ci.md)) and then randomizes the file order within each shard. Within each file, the order in which concurrent tests start is randomized. Tests declared with `.serial` are not shuffled: they retain their declared order. Hooks and other lifecycle functions, test filtering, `--serial` and snapshot behavior are unaffected.
+When randomization is enabled, AVA randomizes the order in which test files are run. Within each file, the order in which concurrent tests start is randomized. Tests declared with `.serial` are not shuffled: they retain their declared order. Hooks and other lifecycle functions, test filtering, `--serial` and snapshot behavior are unaffected.
+
+When running a [parallel build](./recipes/splitting-tests-ci.md) randomization occurs within each shard independently.
 
 Randomization is driven by a seed. If you don't provide one, AVA generates a seed and reports it in the output:
 
@@ -234,7 +236,7 @@ Pass the seed to reproduce the exact same order, for instance to reproduce a fai
 npx ava --seed=1306366907
 ```
 
-`--seed` implies `--randomize`. The seed is a CLI-only option: it cannot be set in the configuration file. The same seed reproduces the file order for the same shard and test selection, and the test order within a file — even when that file is run on its own. The seeded order does not depend on the directory the project is checked out to, nor on AVA's failing-test cache.
+`--seed` implies `--randomize`. The seed is a CLI-only option: it cannot be set in the configuration file. The same seed reproduces the file order for the same shard and test selection, and the test order within a file—even when that file is run on its own.
 
 In [watch mode](./recipes/watch-mode.md), the seed is generated once when the watcher starts and reused for reruns. An explicitly provided seed remains fixed.
 
