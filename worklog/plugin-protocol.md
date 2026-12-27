@@ -2,9 +2,9 @@
 
 Working notes for AVA's plugin model, not an official doc. The message and API shapes live in `types/plugin-protocol.d.ts` in the repository. The first iteration is implemented internally; there are no public plugin exports or third-party plugin configuration yet. The protocol identifier is `experimental` for now.
 
-Plugins will eventually subsume provider managers and shared workers. However the first plugin is the TAP reporter. Its renderer stays in `lib/reporters/tap.js` until it moves to its own package; the default-exported factory is in `lib/plugin-support/tap-plugin.js`. Keeping that thin entry separate preserves the existing class-based reporter tests. After that we can enable an agent plugin. It's a reporter, not a mere observer: it renders run output and notices for an agent to consume, and it doesn't (yet) control runs.
+Plugins will eventually subsume provider managers and shared workers. However the first plugin is the TAP reporter. Its renderer stays in `lib/reporter/tap.js` until it moves to its own package; the default-exported factory is in `lib/plugin-support/tap-plugin.js`. Keeping that thin entry separate preserves the existing class-based reporter tests. After that we can enable an agent plugin. It's a reporter, not a mere observer: it renders run output and notices for an agent to consume, and it doesn't (yet) control runs.
 
-The host and AVA-owned worker loader are `lib/plugin-support/reporter-host.js` and `lib/plugin-support/reporter-loader.js`. `lib/plugin-support/run-messages.js` adapts internal run plans, events and totals. New runtime, adapter and CLI tests live under `test/reporter-plugins/` and run with `pnpm exec ava`; the existing reporter tests are unchanged.
+The host and AVA-owned worker loader are `lib/plugin-support/reporter-host.js` and `lib/plugin-support/reporter-loader.js`. `lib/plugin-support/run-messages.js` adapts internal run plans, events and totals. Runtime, adapter and CLI tests live under `test/reporter-plugins/` and run with `pnpm exec test-ava`; TAP renderer tests remain under `test-tap/reporters/`.
 
 Only the first iteration is in `types/plugin-protocol.d.ts`. Things that are not in the types yet are marked *future* and collected under [Future direction](#future-direction).
 
@@ -156,7 +156,7 @@ The host posts `RunMessage`s on a `BroadcastChannel` whose name is random per pr
 
 ## Plan
 
-`RunPlan` carries only what the TAP reporter needs: `titlePrefixes`. It's a lookup from test file to its display-shortened path segments, computed by the host (using the logic in `lib/reporters/prefix-title.js`, refactored to return the segments), and left empty when titles shouldn't be prefixed, i.e. when there's a single file. So plugins don't need `files`, `extensions` or `filePathPrefix`, don't reimplement AVA's shortening rules and don't decide when to prefix. A plugin looks up `titlePrefixes.get(testFile) ?? []`, then joins and styles the result. Relative file names for messages come from `testFile` and the protocol's `projectDir`.
+`RunPlan` carries only what the TAP reporter needs: `titlePrefixes`. It's a lookup from test file to its display-shortened path segments, computed by the host (using the logic in `lib/reporter/prefix-title.js`, refactored to return the segments), and left empty when titles shouldn't be prefixed, i.e. when there's a single file. So plugins don't need `files`, `extensions` or `filePathPrefix`, don't reimplement AVA's shortening rules and don't decide when to prefix. A plugin looks up `titlePrefixes.get(testFile) ?? []`, then joins and styles the result. Relative file names for messages come from `testFile` and the protocol's `projectDir`.
 
 `failFastEnabled` used to be on the plan, it's now the `failFast` marker on `worker-finished` (see Events).
 
