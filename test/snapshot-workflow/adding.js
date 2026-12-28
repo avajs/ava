@@ -32,7 +32,7 @@ test.serial('snapshotDir can select a directory per test file', async t => {
 		await fs.copyFile(path.join(cwd, 'test.js'), path.join(cwd, 'test', 'other.js'));
 		await fs.writeFile(path.join(cwd, 'ava.config.mjs'), 'export default {snapshotDir: file => new URL("./custom/", file)};');
 
-		await fixture(['--update-snapshots'], {cwd});
+		await fixture([], {cwd, env: {AVA_FORCE_CI: 'not-ci'}});
 
 		await t.notThrowsAsync(fs.access(path.join(cwd, 'custom', 'test.js.snap')));
 		await t.notThrowsAsync(fs.access(path.join(cwd, 'custom', 'test.js.md')));
