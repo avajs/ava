@@ -325,6 +325,68 @@ test('preserves scroll position when output arrives and keeps redirected stderr 
 	screen.close();
 });
 
+test('keeps the output viewport on the same result as earlier files grow', t => {
+	const {screen, reporter} = setup();
+	const first = reporter.results.files.get('/one.js');
+	const second = reporter.results.files.get('/two.js');
+	second.entries.push(...Array.from({length: 10}, (_, index) => ({type: 'test-passed', title: `later ${index}`})));
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.following = false;
+	screen.selected = 4;
+	screen.render();
+	screen.onKeypress('o', {});
+	screen.onKeypress('', {name: 'down'});
+	const before = screen.outputLines()[screen.outputOffset];
+	t.true(before.entry === second.entries[1]);
+
+	first.entries.push(...Array.from({length: 5}, (_, index) => ({type: 'test-passed', title: `new ${index}`})));
+	screen.render();
+	const after = screen.outputLines()[screen.outputOffset];
+	t.is(after.entry, before.entry);
+	t.is(after.text, before.text);
+
+	screen.onKeypress('', {name: 'down'});
+	t.is(screen.outputLines()[screen.outputOffset].entry, second.entries[2]);
+});
+
+test('keeps the output viewport on the same detail when earlier details grow', t => {
+	const {screen, reporter} = setup();
+	const entry = reporter.results.files.get('/one.js').entries[1];
+	entry.logs = ['first detail', 'second detail', ...Array.from({length: 10}, (_, index) => `later ${index}`)];
+	reporter.formatResultLines = result => [result.title, ...result.logs ?? []];
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.following = false;
+	screen.selected = 2;
+	screen.render();
+	screen.onKeypress('o', {});
+	screen.onKeypress('', {name: 'down'});
+	screen.onKeypress('', {name: 'down'});
+	t.is(screen.outputLines()[screen.outputOffset].text, 'second detail');
+
+	entry.logs.unshift('new detail');
+	screen.render();
+	t.is(screen.outputLines()[screen.outputOffset].text, 'second detail');
+});
+
+test('keeps the unattributed output in view as test results arrive', t => {
+	const {screen, reporter} = setup();
+	reporter.results.output = [{bytes: Buffer.from('worker first\nworker second\nworker third\nworker fourth\nworker fifth\nworker sixth\n')}];
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress('o', {});
+	for (let index = 0; index < 5; index++) {
+		screen.onKeypress('', {name: 'pagedown'});
+	}
+
+	const before = screen.outputLines()[screen.outputOffset].text;
+	t.true(before.includes('worker'));
+	reporter.results.files.get('/one.js').entries.push({type: 'test-passed', title: 'new result'});
+	screen.render();
+	t.is(screen.outputLines()[screen.outputOffset].text, before);
+});
+
 test('search navigates details without hiding other results and can broaden scope', t => {
 	const {screen} = setup();
 	screen.filterLabel = 'one.js';
