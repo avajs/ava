@@ -37,7 +37,7 @@
 		},
 		"packageManager": {
 			"name": "pnpm",
-			"version": "^12.15.0",
+			"version": "^12.31.0",
 			"onFail": "download"
 		}
 	},
