@@ -28,10 +28,11 @@ class Output extends Writable {
 	cursorTo() {}
 }
 
-function setup({verbose = false, tty = false, serial = false} = {}) {
+function setup({verbose = false, tty = false, serial = false, ci = false} = {}) {
 	const output = new Output(tty);
 	const reporter = new Reporter({
 		extensions: ['js'],
+		ci,
 		projectDir: '/project',
 		reportStream: output,
 		serial,
@@ -60,6 +61,43 @@ function setup({verbose = false, tty = false, serial = false} = {}) {
 	});
 	return {output, reporter};
 }
+
+test('CI output uses searchable status labels and separate summary lines', t => {
+	const {output, reporter} = setup({ci: true, verbose: true});
+	reporter.consumeStateChange(passed('/project/a.js', 'passing'));
+	reporter.consumeStateChange(failed('/project/a.js', 'failing'));
+	reporter.consumeStateChange({...passed('/project/a.js', 'known'), knownFailing: true});
+	reporter.consumeStateChange({
+		type: 'selected-test', testFile: '/project/a.js', title: 'skipped', skip: true,
+	});
+	reporter.consumeStateChange({
+		type: 'selected-test', testFile: '/project/a.js', title: 'todo', todo: true,
+	});
+	reporter.endRun();
+	const text = stripVTControlCharacters(output.output);
+	for (const line of ['PASS passing',
+		'FAIL failing',
+		'KNOWN FAIL known',
+		'SKIP skipped',
+		'TODO todo',
+		'PASS 1 passed',
+		'FAIL 1 failed',
+		'KNOWN FAIL 1 known failure',
+		'SKIP 1 skipped',
+		'TODO 1 todo']) {
+		t.true(text.split('\n').includes(line), line);
+	}
+
+	t.notRegex(text, /[−○⚑✓✗✦]/);
+});
+
+test('piped output uses searchable labels outside CI', t => {
+	const {output, reporter} = setup({verbose: true});
+	reporter.consumeStateChange(passed('/project/a.js', 'passing'));
+	reporter.endRun();
+	t.true(output.output.includes('PASS passing'));
+	t.true(output.output.includes('PASS 1 passed'));
+});
 
 const passed = (testFile, title, logs = []) => ({
 	type: 'test-passed', testFile, title, logs, duration: 0,

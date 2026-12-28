@@ -67,7 +67,7 @@ test('toggle target', async t => {
 	child.stdin.write('w');
 	await waitFor('q inline');
 	await fs.writeFile(file, `${source}\n// while paused\n`);
-	await waitFor('r rerun');
+	await waitFor('✦ 1 passed');
 	t.is((stderr.match(/toggle run/g) ?? []).length, 1);
 	t.false(output.includes('\u{1B}[?1049l'));
 	child.stdin.write('r');
@@ -85,7 +85,7 @@ test('toggle target', async t => {
 	await fs.writeFile(file, `${source}\n// while the watch run is active\n`);
 	await waitForRun(4);
 	output = '';
-	await waitFor('r rerun');
+	await waitFor('✦ 1 passed');
 	output = '';
 	child.stdin.write('w');
 	await waitFor('q quit');

@@ -68,6 +68,7 @@ function plainOutput(text) {
 
 function setup({verbose = false, watching = false, serial = false, matching = false, failFast = false, previousFailures = 0, emptyParallelRun = false, selection, stats = {}} = {}) {
 	const output = new FakeStream();
+	output.isTTY = true;
 	const std = new FakeStream();
 	let listener;
 	const status = {
@@ -86,7 +87,7 @@ function setup({verbose = false, watching = false, serial = false, matching = fa
 		},
 	};
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir, reportStream: output, stdStream: std, watching, verbose, serial,
+		extensions: ['js'], projectDir, reportStream: output, stdStream: std, watching, verbose, serial, ci: false,
 	});
 	const fileStats = {declaredTests: 2, remainingTests: 0};
 	const runStats = {
@@ -325,6 +326,67 @@ test('inline and interactive output share file, result and status formatting', t
 	t.true(text.includes('✗ broken\n│\n│ Logs\n│ ℹ context\n│\n│ Error\n│ Error: assertion failed'));
 	t.true(text.includes(screen.summary(100)));
 	t.is(screen.summary(100), '✦ 1 passed · 1 failed · 1 known failure');
+});
+
+test('interactive views preserve logged hooks and file diagnostic messages', t => {
+	const {output, reporter, status} = setup();
+	const error = {type: 'unknown', formattedError: 'Error: worker error'};
+	const hook = {
+		type: 'hook-finished', testFile: file('a.js'), title: 'before', logs: ['setup'],
+	};
+	const events = [
+		[{type: 'internal-error', err: error}, 'Internal error when running a.js'],
+		[{type: 'line-number-selection-error', err: error}, 'Could not parse a.js for line number selection'],
+		[{type: 'process-exit', stack: 'at user code'}, 'Exiting due to process.exit() when running a.js'],
+		[{type: 'shared-worker-error', err: error}, 'Error in shared worker'],
+		[{type: 'uncaught-exception', err: error}, 'Uncaught exception in a.js'],
+		[{type: 'unhandled-rejection', err: error}, 'Unhandled rejection in a.js'],
+		[{type: 'worker-failed', err: error}, 'a.js exited due to an error:'],
+		[{type: 'worker-failed', nonZeroExitCode: 42}, 'a.js exited with a non-zero exit code: 42'],
+		[{type: 'worker-failed', signal: 'SIGTERM'}, 'a.js exited due to SIGTERM'],
+		[{type: 'missing-ava-import'}, 'No tests found in a.js, make sure to import "ava" at the top of your test file'],
+	].map(([event, message]) => [{...event, testFile: file('a.js')}, message]);
+	status.emit(hook);
+	for (const [event] of events) {
+		status.emit(event);
+	}
+
+	const screen = new Interactive({
+		reporter, stdin: {}, stdout: output, onAction() {},
+	});
+	const hookRow = screen.items().find(item => item.entry === hook);
+	t.is(stripVTControlCharacters(hookRow.text), '  ▶ before');
+	t.is(reporter.formatResultLines(hook)[0], 'before');
+	t.true(reporter.formatResultLines(hook).join('\n').includes('setup'));
+	for (const [event, message] of events) {
+		t.true(stripVTControlCharacters(screen.items().find(item => item.entry === event).text).includes(message));
+		t.true(screen.outputLines().some(line => line.entry === event && stripVTControlCharacters(line.text).includes(message)));
+		if (event.err) {
+			t.true(screen.outputLines().some(line => line.entry === event && line.text.includes('worker error')));
+		}
+	}
+
+	t.true(screen.outputLines().some(line => line.entry?.type === 'process-exit' && line.text.includes('user code')));
+	screen.query = 'non-zero exit code: 42';
+	t.true(screen.searchMatches().some(index => screen.items()[index].entry?.nonZeroExitCode === 42));
+});
+
+test('output view identifies retained and partially stale results', t => {
+	const {output, reporter, status} = setup();
+	status.emit(passed('a.js', 'old'));
+	status.emit(passed('b.js', 'untouched'));
+	reporter.results.startRun({retain: true});
+	status.emit(passed('a.js', 'current'));
+	status.emit({type: 'worker-finished', testFile: file('a.js')});
+	const screen = new Interactive({
+		reporter, stdin: {}, stdout: output, onAction() {},
+	});
+	const lines = new Set(screen.outputLines().map(line => stripVTControlCharacters(line.text)));
+	t.true(lines.has('File: a.js ~ partial'));
+	t.true(lines.has('✓ old ~ stale'));
+	t.true(lines.has('✓ current'));
+	t.true(lines.has('File: b.js ~ stale'));
+	t.true(lines.has('✓ untouched ~ stale'));
 });
 
 test('separates detailed results and sections, and names failed assertions', t => {

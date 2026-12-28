@@ -2,6 +2,7 @@ import {PassThrough, Writable} from 'node:stream';
 import {stripVTControlCharacters} from 'node:util';
 
 import test from '@ava/test';
+import figures from 'figures';
 
 import {chalk, set as setChalk} from '../../lib/chalk.js';
 import Notices from '../../lib/notices.js';
@@ -313,15 +314,204 @@ test('preserves scroll position when output arrives and keeps redirected stderr 
 
 test('search navigates details without hiding other results and can broaden scope', t => {
 	const {screen} = setup();
+	screen.filterLabel = 'one.js';
 	screen.matchesFilter = file => file === '/one.js';
 	screen.query = 'gamma';
 	t.deepEqual(screen.searchMatches(), []);
-	screen.filteredSearch = false;
+	screen.searching = true;
+	screen.handleKey('', {name: 'tab'});
+	t.false(screen.filteredSearch);
 	t.deepEqual(screen.searchMatches(), [4]);
 	screen.searchMove(1);
 	t.is(screen.items()[screen.selected].entry.title, 'gamma');
 	t.is(screen.items().length, 5);
 	t.false(screen.expanded.has(screen.items()[screen.selected].entry));
+});
+
+test('search finds and opens results in collapsed files', t => {
+	const {screen} = setup();
+	screen.collapsed.add('/two.js');
+	screen.handleKey('/', {});
+	for (const character of 'gamma') {
+		screen.handleKey(character, {});
+	}
+
+	t.false(screen.collapsed.has('/two.js'));
+	t.is(screen.items()[screen.selected].entry.title, 'gamma');
+});
+
+test.serial('search scopes collapse and dim nonmatches, then restore the tree', t => {
+	setChalk({level: 1});
+	t.teardown(() => setChalk({level: 0}));
+	const {screen, reporter} = setup();
+	const [alpha, beta] = reporter.results.files.get('/one.js').entries;
+	const stale = reporter.results.files.get('/two.js').entries[0];
+	stale.title = 'alpha stale';
+	screen.stdout.rows = 40;
+	screen.filterLabel = 'one.js --match=alpha';
+	screen.matchesFilter = (file, entry) => file === '/one.js' && (!entry || entry.title === 'alpha');
+	screen.collapsed.add('/one.js');
+	screen.expanded.add(beta);
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress('/', {});
+	for (const character of 'alpha') {
+		screen.onKeypress(character, {});
+	}
+
+	t.false(screen.collapsed.has('/one.js'));
+	t.true(screen.collapsed.has('/two.js'));
+	let line = screen.screenLines.find(candidate => stripVTControlCharacters(candidate).includes('two.js'));
+	t.true(line.includes(chalk.dim('▶ two.js ~ stale')));
+	line = screen.screenLines.find(candidate => stripVTControlCharacters(candidate).includes('beta'));
+	t.true(line.includes(chalk.dim('  ▼ ✗ beta')));
+	t.true(screen.searchState().entries.has(alpha));
+	t.false(screen.searchState().entries.has(stale));
+
+	screen.onKeypress('', {name: 'tab'});
+	t.false(screen.collapsed.has('/two.js'));
+	t.true(screen.searchState().entries.has(stale));
+	t.true(screen.screenLines.some(candidate => candidate.includes(chalk.inverse('alpha'))));
+	screen.onKeypress('', {name: 'tab'});
+	t.true(screen.collapsed.has('/two.js'));
+	screen.onKeypress('', {name: 'escape'});
+	t.true(screen.collapsed.has('/one.js'));
+	t.false(screen.collapsed.has('/two.js'));
+	t.true(screen.expanded.has(beta));
+});
+
+test('search updates collapsed files when matching results arrive', t => {
+	const {screen, reporter} = setup();
+	screen.handleKey('/', {});
+	for (const character of 'later') {
+		screen.handleKey(character, {});
+	}
+
+	t.true(screen.collapsed.has('/two.js'));
+	reporter.results.files.get('/two.js').entries.push({type: 'selected-test', title: 'later'});
+	screen.observe({type: 'selected-test', testFile: '/two.js', title: 'later'});
+	t.false(screen.collapsed.has('/two.js'));
+});
+
+test('tree level shortcuts collapse files, open files, and open test details', t => {
+	const {screen, reporter} = setup();
+	const [alpha, beta] = reporter.results.files.get('/one.js').entries;
+	screen.selected = 2;
+	screen.handleKey('0', {});
+	t.true(screen.collapsed.has('/one.js'));
+	t.true(screen.collapsed.has('/two.js'));
+	t.is(screen.items()[screen.selected].file, '/one.js');
+	screen.handleKey('1', {});
+	t.is(screen.collapsed.size, 0);
+	t.false(screen.expanded.has(beta));
+	screen.handleKey('2', {});
+	t.true(screen.expanded.has(beta));
+	t.false(screen.expanded.has(alpha));
+	screen.handleKey('1', {});
+	t.false(screen.expanded.has(beta));
+	screen.handleKey('3', {});
+	t.true(screen.expanded.has(beta));
+	screen.handleKey('/', {});
+	screen.handleKey('2', {});
+	t.is(screen.input, '2');
+	screen.handleKey('', {name: 'return'});
+	screen.handleKey('0', {});
+	screen.observe({type: 'selected-test', testFile: '/one.js', title: 'alpha'});
+	t.true(screen.collapsed.has('/one.js'));
+	screen.handleKey('', {name: 'escape'});
+	t.true(screen.collapsed.has('/one.js'));
+	t.true(screen.collapsed.has('/two.js'));
+});
+
+test('expanded details align with the disclosure arrow', t => {
+	const {screen} = setup();
+	screen.stdout.rows = 30;
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress(']', {});
+	const title = screen.screenLines.find(line => stripVTControlCharacters(line).includes('beta'));
+	const detail = screen.screenLines.find(line => stripVTControlCharacters(line).includes('detail 0'));
+	t.is(stripVTControlCharacters(title).indexOf('▼'), stripVTControlCharacters(detail).indexOf('│'));
+});
+
+test('expanded test blocks are separated from their title and the next item', t => {
+	const {screen, reporter} = setup();
+	reporter.formatResultDetails = () => 'first detail\nsecond detail';
+	screen.stdout.rows = 30;
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress(']', {});
+	const lines = screen.screenLines.map(line => stripVTControlCharacters(line));
+	const title = lines.findIndex(line => line.includes('beta'));
+	t.deepEqual(lines.slice(title + 1, title + 5), [
+		'    │',
+		'    │ first detail',
+		'    │ second detail',
+		'',
+	]);
+	t.true(lines[title + 5].includes('two.js'));
+});
+
+test('search navigation shortcuts respect matches, failures and scope', t => {
+	const {screen, reporter} = setup();
+	const [alpha, beta] = reporter.results.files.get('/one.js').entries;
+	const [gamma] = reporter.results.files.get('/two.js').entries;
+	alpha.title = 'match passing';
+	beta.title = 'match failing';
+	gamma.title = 'match stale failure';
+	gamma.type = 'test-failed';
+	gamma.err = {message: 'failure'};
+	reporter.results.files.get('/one.js').entries.push({type: 'test-failed', title: 'other failure', err: {}});
+	reporter.results.files.get('/one.js').entries.push({type: 'hook-failed', title: 'match hook', err: {}});
+	screen.filterLabel = 'one.js';
+	screen.matchesFilter = file => file === '/one.js';
+	screen.handleKey('/', {});
+	for (const character of 'match') {
+		screen.handleKey(character, {});
+	}
+
+	screen.handleKey('', {name: 'return'});
+	t.is(screen.items()[screen.selected].entry, alpha);
+	screen.handleKey('}', {});
+	t.is(screen.items()[screen.selected].entry, beta);
+	screen.handleKey('{', {});
+	t.is(screen.items()[screen.selected].entry, alpha);
+	screen.handleKey(']', {});
+	t.is(screen.items()[screen.selected].entry, beta);
+	screen.handleKey(']', {});
+	t.is(screen.items()[screen.selected].entry, beta);
+	screen.handleKey('', {name: 'tab'});
+	screen.handleKey(']', {});
+	t.is(screen.items()[screen.selected].entry, gamma);
+	screen.handleKey('[', {});
+	t.is(screen.items()[screen.selected].entry, beta);
+	screen.handleKey('}', {});
+	t.is(screen.items()[screen.selected].entry.title, 'match hook');
+	screen.handleKey('', {name: 'down'});
+	t.is(screen.items()[screen.selected].entry, gamma);
+});
+
+test('Ctrl+u clears a search while editing or navigating', t => {
+	const {screen} = setup();
+	screen.handleKey('/', {});
+	for (const character of 'gamma') {
+		screen.handleKey(character, {});
+	}
+
+	screen.handleKey('', {name: 'u', ctrl: true});
+	t.is(screen.input, '');
+	t.is(screen.query, '');
+	t.is(screen.mode, 'search');
+	t.is(screen.collapsed.size, 0);
+	screen.handleKey('b', {});
+	screen.handleKey('', {name: 'return'});
+	t.true(screen.searching);
+	screen.handleKey('', {name: 'u', ctrl: true});
+	t.is(screen.mode, 'search');
+	t.is(screen.input, '');
+	t.is(screen.query, '');
+	screen.handleKey('a', {});
+	t.is(screen.query, 'a');
 });
 
 test('output jumps to retained selection and always includes successful results', t => {
@@ -381,15 +571,18 @@ test('jumping between tests and failures opens the destination and closes the pr
 	t.false(screen.expanded.has(beta));
 });
 
-test('tests without details have no expansion arrow and cannot be expanded', t => {
+test('tests without details have a square and cannot be expanded', t => {
 	const {screen, reporter} = setup();
 	const [alpha] = reporter.results.files.get('/one.js').entries;
 	const item = screen.items().find(candidate => candidate.entry === alpha);
-	t.false(/[▸▾]/.test(item.text));
+	t.false(/[▶▼]/.test(item.text));
+	t.true(item.text.includes('■'));
 	screen.selected = 1;
 	screen.handleKey('', {name: 'return'});
 	t.false(screen.expanded.has(alpha));
-	t.true(screen.items().find(candidate => candidate.entry?.title === 'beta').text.includes('▸'));
+	screen.handleKey('', {name: 'right'});
+	t.false(screen.expanded.has(alpha));
+	t.true(screen.items().find(candidate => candidate.entry?.title === 'beta').text.includes('▶'));
 });
 
 test('help is modal and Escape returns from help, output, and monitoring', t => {
@@ -688,6 +881,8 @@ test('debug instructions show JetBrains and generic connection details for both 
 		t.true(lines.has('  JetBrains: Attach to Node.js/Chrome'));
 		t.true(lines.has('  Host: 127.0.0.1'));
 		t.true(lines.has(`  Port: ${port}`));
+		t.true(lines.has('  Use an Attach to Node.js configuration'));
+		t.true(lines.has(`  Host: 127.0.0.1  Port: ${port}`));
 	}
 });
 
@@ -768,23 +963,47 @@ test('Chrome instructions offer the macOS shortcut without a broken terminal hyp
 
 test('command hints reflect search entry, active search, and confirmation', t => {
 	const {screen} = setup();
+	screen.filterLabel = 'one.js';
 	screen.mode = 'search';
 	let hints = stripVTControlCharacters(screen.commandLine(100));
 	t.true(hints.includes('Enter search'));
-	t.true(hints.includes('Esc cancel'));
+	t.true(hints.includes('Esc exit search'));
+	t.true(hints.includes('Ctrl+u clear search'));
 	t.true(hints.includes('Tab scope'));
 	t.false(hints.includes('q quit'));
+	t.true(stripVTControlCharacters(screen.commandLine(24)).includes('Esc exit search'));
 	screen.mode = '';
 	screen.searching = true;
 	hints = stripVTControlCharacters(screen.commandLine(100));
 	t.true(hints.includes('↑↓ matches'));
-	t.true(hints.includes('Esc finish'));
+	t.true(hints.includes('Esc exit search'));
 	t.false(hints.includes('↑↓ move'));
+	t.true(stripVTControlCharacters(screen.commandLine(24)).includes('Esc exit search'));
 	screen.confirmation = 'Confirm?';
 	hints = stripVTControlCharacters(screen.commandLine(100));
 	t.true(hints.includes('y/Enter confirm'));
 	t.true(hints.includes('Esc cancel'));
 	t.false(hints.includes('q quit'));
+});
+
+test.serial('search scope explains active filters and highlights shortcut keys', t => {
+	setChalk({level: 1});
+	t.teardown(() => setChalk({level: 0}));
+	const {screen} = setup();
+	screen.stdout.columns = 120;
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress('/', {});
+	t.true(screen.screenLines.some(line => stripVTControlCharacters(line).includes('all results')));
+	t.false(stripVTControlCharacters(screen.commandLine(120)).includes('Tab scope'));
+	screen.filterLabel = 'one.js';
+	screen.render();
+	t.true(screen.screenLines.some(line => stripVTControlCharacters(line).includes('current filters')));
+	t.true(screen.commandLine(120).includes(chalk.cyan.bold('Tab')));
+	screen.onKeypress('', {name: 'tab'});
+	t.true(screen.screenLines.some(line => stripVTControlCharacters(line).includes('all results')));
+	screen.onKeypress('', {name: 'return'});
+	t.true(screen.commandLine(120).includes(chalk.cyan.bold('Esc')));
 });
 
 test('filter inputs stay visible in narrow terminals without control sequences', t => {
@@ -861,11 +1080,13 @@ test('monitoring colors supplied paths without retaining unsafe terminal control
 	t.is(stripVTControlCharacters(screen.monitoring[0]), 'Detected change in tests/example.js');
 });
 
-test('live notices retain focus and expand independently from tests and monitoring', t => {
-	const {screen, reporter, output} = setup();
+test('notice indicator clears on review while notices remain available', t => {
+	const {screen, reporter} = setup();
+	screen.stdout.rows = 24;
 	reporter.notices = new Notices();
 	const stop = reporter.notices.subscribe(() => screen.noticesChanged());
 	t.teardown(stop);
+	reporter.notices.startRun(1);
 	screen.open();
 	t.teardown(() => screen.close());
 	screen.selected = 2;
@@ -875,26 +1096,111 @@ test('live notices retain focus and expand independently from tests and monitori
 	reporter.notices.publish({
 		id: 'service', source: 'sample', level: 'warning', message: 'First line\nSecond line',
 	});
+	t.true(stripVTControlCharacters(screen.screenLines[1]).includes(`${figures.warning} Press n to review 1 notice`));
+	reporter.notices.publish({
+		id: 'run', source: 'sample', level: 'info', message: 'Run warning', scope: {type: 'run', runId: 1},
+	});
+	reporter.notices.publish({
+		id: 'core', source: 'ava', level: 'error', message: 'Core notice',
+	});
 	t.is(screen.items()[screen.selected].entry, selected);
-	t.true(output().includes('Notices (1)'));
+	t.true(stripVTControlCharacters(screen.screenLines[1]).includes('Press n to review 3 notices'));
+	t.false(screen.screenLines.some(line => line.includes('First line')));
 	t.true(screen.summary(100).includes('2 passed'));
 	t.true(screen.summary(100).includes('1 failed'));
-	screen.selected = 0;
-	screen.onKeypress('', {name: 'return'});
-	screen.selected = 1;
-	screen.onKeypress('', {name: 'return'});
-	t.true(output().includes('Second line'));
-	const {notice} = screen.items()[screen.selected];
+	screen.onKeypress('n', {});
+	t.true(screen.showNotices);
+	const lines = screen.screenLines.map(line => stripVTControlCharacters(line));
+	t.false(lines.some(line => line.includes('Press n to review')));
+	t.is(lines.filter(line => line.includes('First line')).length, 1);
+	t.true(lines.some(line => line.includes('Second line')));
+	t.true(lines.some(line => line.includes('Run warning')));
+	t.true(lines.some(line => line.includes(`${figures.warning} sample: First line`)));
+	t.true(lines.some(line => line.includes(`${figures.info} sample: Run warning`)));
+	t.true(lines.some(line => line.includes(`${figures.cross} Core notice`)));
+	t.false(lines.some(line => line.includes('session ·') || line.includes('run ·') || line.includes('ava:')));
+	t.is(reporter.notices.items.size, 3);
+	screen.onKeypress('d', {});
+	t.is(reporter.notices.items.size, 3);
+	screen.onKeypress('', {name: 'escape'});
+	reporter.notices.startRun(2);
 	reporter.notices.publish({
-		id: 'service', source: 'sample', level: 'info', message: 'Ready',
+		id: 'run', source: 'sample', level: 'info', message: 'Run warning', scope: {type: 'run', runId: 2},
 	});
-	t.is(screen.items()[screen.selected].notice, notice);
-	t.true(screen.expanded.has(notice));
-	t.true(screen.outputLines().some(line => line.text.includes('Ready')));
-	screen.onKeypress('s', {});
-	t.true(screen.showMonitor);
-	screen.onKeypress('s', {});
-	t.false(screen.showMonitor);
+	t.is(reporter.notices.unreadCount, 0);
+	t.true(screen.outputLines().some(line => line.text.includes('Run warning')));
+	t.false(screen.showNotices);
+	t.is(screen.items()[screen.selected].entry, selected);
+	screen.onKeypress('n', {});
+	t.true(screen.screenLines.some(line => line.includes('Run warning')));
+	screen.onKeypress('', {name: 'escape'});
+	reporter.notices.publish({
+		id: 'run', source: 'sample', level: 'info', message: 'Changed warning', scope: {type: 'run', runId: 2},
+	});
+	t.true(stripVTControlCharacters(screen.screenLines[1]).includes('Press n to review 1 notice'));
+	screen.onKeypress('n', {});
+	t.true(screen.screenLines.some(line => line.includes('Changed warning')));
+	t.is(reporter.notices.unreadCount, 0);
+});
+
+test('search finds notices while their group is collapsed and restores it afterwards', t => {
+	const {screen, reporter} = setup();
+	reporter.notices = new Notices();
+	reporter.notices.publish({
+		id: 'service', source: 'sample', level: 'info', message: 'Unexpected message',
+	});
+	screen.handleKey('/', {});
+	for (const character of 'unexpected') {
+		screen.handleKey(character, {});
+	}
+
+	t.true(screen.noticesExpanded);
+	t.is(screen.items()[screen.selected].notice.message, 'Unexpected message');
+	screen.handleKey('', {name: 'return'});
+	screen.handleKey('', {name: 'return'});
+	t.true(screen.showNotices);
+	screen.handleKey('', {name: 'escape'});
+	screen.handleKey('', {name: 'escape'});
+	t.false(screen.noticesExpanded);
+});
+
+test('expanded notices wrap long lines without repeating or losing text', t => {
+	const {screen, reporter} = setup();
+	screen.stdout.columns = 32;
+	screen.stdout.rows = 24;
+	reporter.notices = new Notices();
+	const message = 'Using configuration from /a/long/project/path/ava.config.js';
+	reporter.notices.publish({
+		id: 'config', source: 'ava', level: 'info', message,
+	});
+	screen.showNotices = true;
+	screen.open();
+	t.teardown(() => screen.close());
+	const details = screen.screenLines.map(line => stripVTControlCharacters(line))
+		.filter(line => line.startsWith(`${figures.info} `) || line.startsWith('  '))
+		.map(line => line.slice(2)).join('');
+	t.is(details, message);
+});
+
+test.serial('notice styling survives wrapping and multiline output without leaking terminal controls', t => {
+	setChalk({level: 1});
+	t.teardown(() => setChalk({level: 0}));
+	const {screen, reporter} = setup();
+	reporter.notices = new Notices();
+	const path = '/a/long/👩‍💻/project/configuration.js';
+	const styled = chalk.cyan(`${path}\nsecond line`);
+	reporter.notices.publish({
+		id: 'config', source: 'ava', level: 'info', message: `Using ${styled}\u{1B}[2J`,
+	});
+	const lines = screen.noticeLines(17, 100).slice(0, -1);
+	const plain = lines.map(line => stripVTControlCharacters(line).slice(2)).join('');
+	t.is(plain, `Using ${path}second line`);
+	t.true(lines.filter(line => line.includes('\u{1B}[36m')).length >= 3);
+	t.false(lines.some(line => line.includes('\u{1B}[2J')));
+	const output = screen.outputLines().map(line => line.text);
+	t.true(output.some(line => line.includes(chalk.cyan('second line'))));
+	setChalk({level: 0});
+	t.false(screen.noticeLines(17, 100).some(line => line.includes('\u{1B}')));
 });
 
 test('completion buffer is paced, failures bypass it, and manual movement stops following', t => {

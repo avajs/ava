@@ -98,7 +98,7 @@ export namespace Plugin {
 		*/
 		readonly level: 'info' | 'warning' | 'error';
 		/**
-		Plain text. AVA handles styling and output routing.
+		Text may include ANSI SGR styling. AVA strips it when color is disabled and removes other terminal controls.
 		*/
 		readonly message: string;
 		/**

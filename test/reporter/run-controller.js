@@ -208,6 +208,27 @@ test('continues a debug run without claiming that a debugger attached', t => {
 	t.false(controller.screen.debugPidAttach);
 });
 
+test('debug transitions fully repaint after native inspector output', t => {
+	const {controller} = setup();
+	const chunks = [];
+	controller.stdout.on('data', chunk => {
+		chunks.push(chunk.toString());
+	});
+	controller.screen.open();
+	t.teardown(() => controller.screen.close());
+	for (const event of [
+		{type: 'debug-listening', inspectorUrl: 'ws://127.0.0.1:9229/target'},
+		{type: 'debug-attached'},
+		{type: 'debug-continued'},
+		{type: 'debug-disconnected'},
+		{type: 'debug-released'},
+	]) {
+		chunks.length = 0;
+		controller.observe(event);
+		t.true(chunks.join('').includes('\u{1B}[H\u{1B}[2J'), event.type);
+	}
+});
+
 test.serial('opens Chrome explicitly and reports launch failures', t => {
 	const execFile = sinon.stub(childProcess, 'execFile');
 	t.teardown(() => execFile.restore());
@@ -254,6 +275,10 @@ test('quitting watching drops queued work without aborting an active run', t => 
 
 test('search uses editable glob and title filters', t => {
 	const {controller} = setup();
+	controller.reporter.results.files.set('/project/one.js', {entries: [{title: 'beta'}]});
+	t.false(controller.matches('/project/one.js'));
+	controller.reporter.results.files.get('/project/one.js').entries.push({title: 'alpha'});
+	t.true(controller.matches('/project/one.js'));
 	t.true(controller.matches('/project/one.js', {title: 'alpha'}));
 	t.false(controller.matches('/project/two.js', {title: 'alpha'}));
 	t.false(controller.matches('/project/one.js', {title: 'beta'}));

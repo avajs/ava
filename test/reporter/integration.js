@@ -1,6 +1,7 @@
 import {once} from 'node:events';
 import process from 'node:process';
 import {fileURLToPath} from 'node:url';
+import {stripVTControlCharacters} from 'node:util';
 
 import test from '@ava/test';
 import {execaNode} from 'execa';
@@ -27,7 +28,7 @@ for (const {title, args, visible} of [
 	test(`minimal and verbose output respect ${title}`, async t => {
 		const {stdout} = await run(args, sortFixture);
 		t.is(stdout.includes('should run first'), visible);
-		t.true(stdout.includes('✦ 3 passed'));
+		t.true(stdout.includes('PASS 3 passed'));
 	});
 }
 
@@ -68,7 +69,7 @@ for (const verbose of [false, true]) {
 	test(`${verbose ? 'verbose' : 'minimal'} output for individual results`, async t => {
 		const {stdout} = await run([...verbose ? ['--verbose'] : [], 'node-env-test.js']);
 		t.is(stdout.includes('NODE_ENV is test'), verbose);
-		t.true(stdout.includes('✦ 1 passed'));
+		t.true(stdout.includes('PASS 1 passed'));
 	});
 }
 
@@ -80,8 +81,24 @@ test('interactive mode rejects redirected input', async t => {
 
 test('CI always prints verbose human-readable results', async t => {
 	const {stdout} = await run(['--no-verbose'], sortFixture, true);
-	t.true(stdout.includes('should run first'));
-	t.true(stdout.includes('✦ 3 passed'));
+	t.true(stdout.includes('PASS should run first'));
+	t.true(stdout.split('\n').includes('PASS 3 passed'));
+	t.false(stdout.includes('✦'));
+});
+
+test('configuration notice colors its path unless color is disabled', async t => {
+	const config = 'test/reporter/fixtures/ava.config.js';
+	const configPath = fileURLToPath(new URL('fixtures/ava.config.js', import.meta.url));
+	for (const noColor of [false, true]) {
+		const {stdout} = await execaNode(cli, ['--config', config, '--match=slow interactive test', ...noColor ? ['--no-color'] : []], { // eslint-disable-line no-await-in-loop
+			cwd: root, env: {AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '1'},
+		});
+		t.true(stripVTControlCharacters(stdout).startsWith('Notices\n'));
+		t.true(stdout.includes(noColor ? `Using configuration from ${configPath}` : `Using configuration from \u{1B}[36m${configPath}\u{1B}[39m`));
+		if (noColor) {
+			t.false(stdout.includes('\u{1B}['));
+		}
+	}
 });
 
 for (const watching of [false, true]) {
@@ -117,7 +134,7 @@ for (const watching of [false, true]) {
 		await waitFor('◌ slow interactive test');
 		t.true(output.includes('Running tests'));
 		child.stdin.write('\u{1B}[B');
-		await waitFor('❯     ◌ slow interactive test');
+		await waitFor('❯   ■ ◌ slow interactive test');
 		child.stdin.write('a');
 		output = '';
 		await waitFor('✓ slow interactive test');

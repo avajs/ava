@@ -13,17 +13,59 @@ import {available} from '../../lib/watcher.js';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const terminal = new URL('fixtures/interactive-terminal.js', import.meta.url).href;
 const entry = new URL('../../entrypoints/main.js', import.meta.url).href;
+const pluginEntry = new URL('../../entrypoints/plugin.js', import.meta.url).href;
+const sharedWorker = new URL('../shared-workers/lifecycle/fixtures/_worker.js', import.meta.url).href;
 
 const runTest = available(root) ? test : test.skip;
-for (const remote of [false, true]) {
-	runTest.serial(`debugs one file, pauses watch changes, and catches up after ${remote ? 'remote' : 'AVA'} disconnects`, async t => {
+for (const workerThreads of [false, true]) {
+	runTest.serial(`continuing without attaching leaves debug mode after the run (threads=${workerThreads})`, async t => {
+		t.timeout(20_000);
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-debug-continue-'));
+		t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+		await fs.writeFile(path.join(directory, 'test.mjs'), `import test from ${JSON.stringify(entry)};\ntest('target', t => t.pass());\n`);
+		const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--watch', '--no-color', ...(workerThreads ? [] : ['--no-worker-threads']), 'test.mjs'], {
+			cwd: directory, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', terminal], reject: false,
+		});
+		t.teardown(() => child.kill('SIGKILL'));
+		let output = '';
+		child.stdout.on('data', chunk => {
+			output += chunk;
+		});
+		const waitFor = async text => {
+			const signal = AbortSignal.timeout(8000);
+			try {
+				while (!output.includes(text)) {
+					await once(child.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
+				}
+			} catch (error) {
+				throw new Error(`Waiting for ${text}: ${output.slice(-2000)}`, {cause: error});
+			}
+		};
+
+		await waitFor('✦ 1 passed');
+		await waitFor('r rerun');
+		output = '';
+		child.stdin.write('\u{1B}[Hd');
+		await waitFor('Waiting for debugger');
+		output = '';
+		child.stdin.write('c');
+		await waitFor('Debug run completed');
+		await waitFor('r rerun');
+		child.stdin.write('q');
+		const result = await child;
+		t.is(result.exitCode, 0);
+	});
+}
+
+for (const [remote, workerThreads] of [[false, true], [true, true], [false, false], [true, false]]) {
+	runTest.serial(`debugs one file and catches up after ${remote ? 'remote' : 'AVA'} disconnects (threads=${workerThreads})`, async t => {
 		t.timeout(20_000);
 		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-interactive-debug-'));
 		t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
 		const file = path.join(directory, 'test.mjs');
 		const source = `import test from ${JSON.stringify(entry)};\ntest('debug target', t => { console.error('executed debug target'); t.pass(); });\n`;
 		await fs.writeFile(file, source);
-		const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--watch', '--no-color', 'test.mjs'], {
+		const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--watch', '--no-color', ...(workerThreads ? [] : ['--no-worker-threads']), 'test.mjs'], {
 			cwd: directory, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', terminal], reject: false,
 		});
 		t.teardown(() => {
@@ -56,9 +98,14 @@ for (const remote of [false, true]) {
 		child.stdin.write('\u{1B}[Hd');
 		await waitFor('Waiting for debugger');
 		t.true(output.includes('debugging'));
+		if (workerThreads) {
+			t.false(stderr.includes('Debugger listening on'));
+		}
+
 		const pid = output.match(/Find and select PID (\d+)/)?.[1];
 		t.truthy(pid);
 		t.true(output.includes(`\u{1B}]52;c;${Buffer.from(pid).toString('base64')}\u{7}`));
+
 		const port = output.match(/Configure network target 127\.0\.0\.1:(\d+)/)?.[1] ?? '9229';
 		const discovery = await fetch(`http://127.0.0.1:${port}/json/list`);
 		const [target] = await discovery.json();
@@ -68,7 +115,9 @@ for (const remote of [false, true]) {
 		t.teardown(() => socket.close());
 		await once(socket, 'open', {signal: AbortSignal.timeout(3000)});
 		socket.send(JSON.stringify({id: 1, method: 'Runtime.runIfWaitingForDebugger'}));
+		output = '';
 		await waitFor('Debugger attached');
+		t.true(output.includes('\u{1B}[H\u{1B}[2J'));
 		await new Promise(resolve => {
 			setTimeout(resolve, 300);
 		});
@@ -89,6 +138,12 @@ for (const remote of [false, true]) {
 		const result = await child;
 		t.is(result.exitCode, 0);
 		t.is((result.stderr.match(/executed debug target/g) ?? []).length, 3);
+		if (!workerThreads) {
+			return;
+		}
+
+		t.false(result.stderr.includes('Debugger listening on'));
+		t.false(result.stderr.includes('Debugger ending on'));
 	});
 }
 
@@ -98,7 +153,9 @@ runTest.serial('debugs only the test selected in the interactive view', async t 
 	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
 	const file = path.join(directory, 'test.mjs');
 	await fs.writeFile(file, `import test from ${JSON.stringify(entry)};
-const target = t => { console.error('selected callback'); t.pass(); };
+import {registerSharedWorker} from ${JSON.stringify(pluginEntry)};
+const shared = registerSharedWorker({filename: ${JSON.stringify(sharedWorker)}, supportedProtocols: ['ava-4']});
+const target = t => { console.error('selected callback'); t.true(shared.currentlyAvailable); };
 test('selected test', target);
 test('other test', t => { console.error('other callback'); t.pass(); });
 `);

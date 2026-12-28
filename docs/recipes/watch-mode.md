@@ -42,7 +42,7 @@ In a terminal, watch mode displays an interactive result browser while tests run
 npx ava --watch
 ```
 
-Move with the arrow keys, jump to the first or last item with Home / End, jump between tests with `{` / `}` or failures with `[` / `]`, and press Enter or Space to expand a file or result. Jumps open available details and close the previous result. Page Up / Page Down scroll long details. Movement stops following new results; Escape resumes it, closing automatically opened details while preserving manually opened ones. Type `/` to search names, logs, and errors without filtering the tree. Tab switches between active-filter and all-result search scopes. After Enter, arrows navigate matches; Escape returns to ordinary movement. Press `?` for help; `?` or Escape closes it.
+Move with the arrow keys, jump to the first or last item with Home / End, jump between tests with `{` / `}` or failures with `[` / `]`, and press Enter or Space to expand a file or result. Press `0` to collapse files, `1` to open files without test details, or `2` to open files and available test details. Jumps open available details and close the previous result. Page Up / Page Down scroll long details. Movement stops following new results; Escape resumes it, closing automatically opened details while preserving manually opened ones. Type `/` to search names, logs, and errors without hiding results. When file or title filters are active, Tab switches between matching results within those filters and all retained results, including earlier runs. Files with matches open automatically; others collapse, and unmatched items are dimmed. After Enter, arrows and `{` / `}` navigate matches; `[` / `]` visit matching failed tests. Ctrl+U clears the query. Escape exits search and restores the previous tree state, including explicit expansion changes. Press `?` for help; `?` or Escape closes it.
 
 Press `o` for verbose output grouped by file, starting at the selected result. Arrow keys and Page Up / Page Down scroll this view; `o` returns to the same tree selection. Unattributed output is kept separately for the latest run. Full terminal output is temporarily spooled to a private file and restored to scrollback when interaction closes.
 
@@ -80,7 +80,7 @@ After a run, select a file or one of its tests and press <kbd>d</kbd>. AVA ignor
 
 While debugging, the title bar changes from watching to debugging. Other reruns are blocked, but file changes are still tracked. Disconnect remotely or press <kbd>d</kbd> again to release the debug run; accumulated changes produce one catch-up run afterward.
 
-Press <kbd>s</kbd> to view status and watch diagnostics in the monitoring panel. These explain which changes trigger reruns. Escape closes monitoring or the output view. Notices remain visible in their own expandable group, rather than being hidden among monitoring messages. The same diagnostics can be written to stderr:
+Press <kbd>s</kbd> to view status and watch diagnostics in the monitoring panel. These explain which changes trigger reruns. Escape closes monitoring or the output view. Unread notices are counted under the title; press <kbd>n</kbd> to review them. The same diagnostics can be written to stderr:
 
 ```console
 $ DEBUG=ava:watcher npx ava --watch
