@@ -39,6 +39,12 @@ test('run all and selection override filters only for that run', t => {
 	const selected = controller.runOptions({type: 'rerun-selection', file: '/project/two.js', title: '*literal*'});
 	t.deepEqual(selected.files, ['/project/two.js']);
 	t.is(selected.runtimeOptions.exactTitle, '*literal*');
+	const debug = controller.runOptions({type: 'debug', file: '/project/two.js', title: '*literal*'});
+	t.deepEqual(debug.files, ['/project/two.js']);
+	t.deepEqual(debug.runtimeOptions.match, []);
+	t.is(debug.runtimeOptions.exactTitle, '*literal*');
+	t.is(controller.screen.debugTestTitle, '*literal*');
+	t.is(controller.runOptions({type: 'debug', file: '/project/two.js'}).runtimeOptions.exactTitle, undefined);
 	const rerun = controller.runOptions({type: 'rerun', file: '/project/two.js'});
 	t.deepEqual(rerun.filter, filter);
 	t.deepEqual(rerun.runtimeOptions.match, ['alpha']);
@@ -184,10 +190,10 @@ test('continues a debug run without claiming that a debugger attached', t => {
 
 	controller.screen.debugOffset = 5;
 	controller.observe({
-		type: 'debug-listening', inspectorUrl: 'ws://127.0.0.1:9229/target', pid: 12_345, pidAttach: true, title: 'AVA debugger: file.js',
+		type: 'debug-listening', inspectorUrl: 'ws://127.0.0.1:9229/target', pid: 12_345, pidAttach: true, title: 'AVA: example test',
 	});
 	t.is(controller.screen.debugPid, 12_345);
-	t.is(controller.screen.debugTitle, 'AVA debugger: file.js');
+	t.is(controller.screen.debugTitle, 'AVA: example test');
 	t.is(controller.screen.debugOffset, 0);
 	t.true(controller.screen.debugPidAttach);
 	controller.dispatch({type: 'continue-debug'});

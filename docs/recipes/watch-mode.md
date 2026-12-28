@@ -12,7 +12,7 @@ You can enable watch mode using the `--watch` or `-w` flags:
 $ npx ava --watch
 ```
 
-The TAP reporter and the legacy `ava debug --watch` combination are unavailable. The interactive result browser supports file-specific debugging as described below.
+The TAP reporter and the legacy `ava debug --watch` combination are unavailable. The interactive result browser supports test- and file-specific debugging as described below.
 
 ## Requirements
 
@@ -76,7 +76,7 @@ Press <kbd>u</kbd> and confirm to update snapshots for the current filters. In l
 
 ## Debugging
 
-After a run, select a file or one of its tests and press <kbd>d</kbd>. AVA runs just that file with a debugger, ignoring the editable filters for this run. The attachment panel shows the worker's loopback inspector WebSocket and host/port, with discovery supported for Chrome DevTools. No tests load until the debugger attaches. Debugging disables the ordinary timeout but does not make tests serial.
+After a run, select a file or one of its tests and press <kbd>d</kbd>. AVA ignores the editable filters for this run. Selecting a test runs only that test and pauses at its callback after setup; selecting a file pauses in AVA before loading it. Skipped and todo tests cannot be debugged individually. The attachment panel shows the worker's loopback inspector host/port, with discovery supported for Chrome DevTools. No tests load until the debugger attaches. Debugging disables the ordinary timeout but does not make tests serial.
 
 While debugging, the title bar changes from watching to debugging. Other reruns are blocked, but file changes are still tracked. Disconnect remotely or press <kbd>d</kbd> again to release the debug run; accumulated changes produce one catch-up run afterward.
 

@@ -4,8 +4,9 @@ Translations: [Français](https://github.com/avajs/ava-docs/blob/main/fr_FR/docs
 
 ## Attaching to an interactive debug run
 
-In AVA's interactive view, select a test file and press `d`. In WebStorm or
-another JetBrains IDE with the JavaScript debugger:
+In AVA's interactive view, select a test or test file and press `d`. AVA pauses
+at the selected test's callback after setup, or before loading a selected file.
+In WebStorm or another JetBrains IDE with the JavaScript debugger:
 
 1. Open **Run → Edit Configurations**, add an **Attach to Node.js/Chrome**
    configuration, and enter the host and port shown by AVA.

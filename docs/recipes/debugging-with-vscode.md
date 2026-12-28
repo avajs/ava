@@ -6,14 +6,33 @@ You can debug your tests using [Visual Studio Code](https://code.visualstudio.co
 
 ## Attaching to an interactive debug run
 
-In AVA's interactive view, select a test file and press `d`. Run **Debug:
-Attach to Node Process** from VS Code's Command Palette, search for the PID
-shown by AVA, and select it. AVA also requests that your terminal copy the PID
-to the clipboard; support depends on your terminal.
+Select a test or file in AVA's interactive view and press `d`. A selected test
+pauses at its callback after setup; a selected file pauses before it is loaded.
+
+Run **Debug: Attach to Node Process** from VS Code's Command Palette, search
+for the PID shown by AVA, and select it. AVA also requests that your terminal
+copy the PID to the clipboard; support depends on your terminal. For a test
+running in a worker thread, the PID identifies an AVA helper that directs
+VS Code to the thread's debugger.
+
+Alternatively, add a Node.js attach configuration to `.vscode/launch.json`,
+using the host and port shown by AVA, and start it:
+
+```json
+{
+  "type": "node",
+  "request": "attach",
+  "name": "Attach to AVA",
+  "address": "127.0.0.1",
+  "port": 9229
+}
+```
+
+Change the port if AVA displays a different one.
 
 Alternatively, open `chrome://inspect/#devices` in Chrome and select
-**inspect** for **AVA debugger: file.js** under Remote Target (the name and
-file URL identify the selected test file). AVA normally uses
+**inspect** for **AVA** under Remote Target (the name includes the
+test title when one is selected, and the URL identifies the file). AVA normally uses
 Chrome's default port, 9229. If another debugger already occupies that port,
 AVA uses 9230 instead; add `127.0.0.1:9230` under **Configure** once to
 discover it. If both ports are unavailable, stop another debugger and retry.

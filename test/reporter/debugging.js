@@ -53,7 +53,7 @@ for (const remote of [false, true]) {
 		output = '';
 		await waitFor('r rerun');
 		output = '';
-		child.stdin.write('gd');
+		child.stdin.write('\u{1B}[Hd');
 		await waitFor('Waiting for debugger');
 		t.true(output.includes('debugging'));
 		const pid = output.match(/Find and select PID (\d+)/)?.[1];
@@ -91,6 +91,85 @@ for (const remote of [false, true]) {
 		t.is((result.stderr.match(/executed debug target/g) ?? []).length, 3);
 	});
 }
+
+runTest.serial('debugs only the test selected in the interactive view', async t => {
+	t.timeout(20_000);
+	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-selected-debug-'));
+	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+	const file = path.join(directory, 'test.mjs');
+	await fs.writeFile(file, `import test from ${JSON.stringify(entry)};
+const target = t => { console.error('selected callback'); t.pass(); };
+test('selected test', target);
+test('other test', t => { console.error('other callback'); t.pass(); });
+`);
+	const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--interactive', '--no-color', 'test.mjs'], {
+		cwd: directory, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', terminal], reject: false,
+	});
+	t.teardown(() => child.kill('SIGKILL'));
+	let output = '';
+	let stderr = '';
+	child.stdout.on('data', chunk => {
+		output += chunk;
+	});
+	child.stderr.on('data', chunk => {
+		stderr += chunk;
+	});
+	const waitFor = async text => {
+		const signal = AbortSignal.timeout(8000);
+		try {
+			while (!output.includes(text)) {
+				await once(child.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
+			}
+		} catch (error) {
+			throw new Error(`Waiting for ${text}: ${output.slice(-2000)}\n${stderr.slice(-1000)}`, {cause: error});
+		}
+	};
+
+	await waitFor('✦ 2 passed');
+	while (output.lastIndexOf('q quit') < output.indexOf('✦ 2 passed')) {
+		await once(child.stdout, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
+	}
+
+	output = '';
+	child.stdin.write('\u{1B}[H\u{1B}[Bd');
+	await waitFor('Waiting for debugger');
+	t.true(output.includes('Selected test'));
+	t.true(output.includes('selected test'));
+	const port = output.match(/Configure network target 127\.0\.0\.1:(\d+)/)?.[1] ?? '9229';
+	const discovery = await fetch(`http://127.0.0.1:${port}/json/list`);
+	const [target] = await discovery.json();
+	t.is(target.title, 'AVA: selected test');
+	const socket = new WebSocket(target.webSocketDebuggerUrl);
+	t.teardown(() => socket.close());
+	await once(socket, 'open', {signal: AbortSignal.timeout(3000)});
+	const paused = new Promise(resolve => {
+		socket.addEventListener('message', event => {
+			const message = JSON.parse(event.data);
+			if (message.method === 'Debugger.paused') {
+				resolve(message);
+			}
+		});
+	});
+	socket.send(JSON.stringify({id: 1, method: 'Debugger.enable'}));
+	socket.send(JSON.stringify({id: 2, method: 'Runtime.runIfWaitingForDebugger'}));
+	const stop = await paused;
+	t.is(stop.params.callFrames[0].functionName, 'target');
+	t.is((stderr.match(/selected callback/g) ?? []).length, 1);
+	t.is((stderr.match(/other callback/g) ?? []).length, 1);
+	socket.send(JSON.stringify({id: 3, method: 'Debugger.resume'}));
+	while ((stderr.match(/selected callback/g) ?? []).length < 2) {
+		await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
+	}
+
+	output = '';
+	socket.close();
+	await waitFor('Debugger disconnected');
+	child.stdin.write('q');
+	const result = await child;
+	t.is(result.exitCode, 0);
+	t.is((result.stderr.match(/selected callback/g) ?? []).length, 2);
+	t.is((result.stderr.match(/other callback/g) ?? []).length, 1);
+});
 
 runTest('enabling watch observes changes during the active ordinary run', async t => {
 	t.timeout(15_000);

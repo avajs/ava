@@ -146,6 +146,26 @@ test('dispatches ecosystem-aligned filters and rerun commands', t => {
 	]);
 });
 
+test('debugs the selected test or file and rejects skipped tests', t => {
+	const {screen, actions, reporter} = setup();
+	screen.handleKey('d', {});
+	screen.selected = 1;
+	screen.handleKey('d', {});
+	const skipped = {type: 'selected-test', title: 'skipped', skip: true};
+	const todo = {type: 'selected-test', title: 'todo', todo: true};
+	reporter.results.files.get('/one.js').entries.push(skipped, todo);
+	for (const entry of [skipped, todo]) {
+		screen.selected = screen.items().findIndex(item => item.entry === entry);
+		screen.handleKey('d', {});
+		t.is(screen.message, 'Skipped and todo tests cannot be debugged');
+	}
+
+	t.deepEqual(actions, [
+		{type: 'debug', file: '/one.js', title: undefined},
+		{type: 'debug', file: '/one.js', title: 'alpha'},
+	]);
+});
+
 test('explains which command is unavailable during a run', t => {
 	const {screen, actions} = setup();
 	screen.running = true;
@@ -639,6 +659,20 @@ test('debug guidance can be scrolled in a short terminal', t => {
 	t.true(screen.screenLines.some(line => line.includes('Waiting for attachment')));
 });
 
+test('debug instructions identify the selected test and its breakpoint', t => {
+	const {screen} = setup();
+	screen.stdout.rows = 40;
+	screen.debugging = true;
+	screen.showDebugView = true;
+	screen.debugEndpoint = 'ws://127.0.0.1:9229/target';
+	screen.debugTestTitle = 'alpha';
+	screen.open();
+	t.teardown(() => screen.close());
+	t.true(screen.screenLines.some(line => line.includes('Selected test')));
+	t.true(screen.screenLines.some(line => line.includes('alpha')));
+	t.true(screen.screenLines.some(line => line.includes('Pauses at the test callback after setup.')));
+});
+
 test('debug instructions show JetBrains and generic connection details for both ports', t => {
 	const {screen} = setup();
 	screen.stdout.rows = 40;
@@ -689,7 +723,7 @@ test('debug instructions use distinct sections and color without exposing the in
 	screen.debugging = true;
 	screen.debugEndpoint = 'ws://127.0.0.1:9229/private-target';
 	screen.debugPid = 12_345;
-	screen.debugTitle = 'AVA debugger: example.js';
+	screen.debugTitle = 'AVA: example test';
 	screen.debugPidAttach = true;
 	screen.showDebugView = true;
 	screen.open();
@@ -700,7 +734,7 @@ test('debug instructions use distinct sections and color without exposing the in
 	t.not(vscode, -1);
 	t.true(chrome > vscode);
 	t.is(lines[chrome - 1], '');
-	t.true(lines.some(line => line.includes('AVA debugger: example.js')));
+	t.true(lines.some(line => line.includes('AVA: example test')));
 	t.false(lines.some(line => line.includes('private-target')));
 	t.not(screen.screenLines[vscode], lines[vscode]);
 	t.not(screen.screenLines[chrome], lines[chrome]);
