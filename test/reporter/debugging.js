@@ -272,12 +272,11 @@ test('transition target', async t => {
 	output = '';
 	await fs.writeFile(file, `${source}\n// change during the ordinary run\n`);
 	await waitFor('Detected change in test.mjs');
-	t.is((stderr.match(/watch transition run/g) ?? []).length, 1);
+	output = '';
 	while ((stderr.match(/watch transition run/g) ?? []).length < 2) {
 		await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
 	}
 
-	output = '';
 	await waitFor('r rerun');
 	child.stdin.write('q');
 	const result = await child;

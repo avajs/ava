@@ -59,19 +59,18 @@ test('notice-only plugins activate and flush without claiming stdout or observin
 	const {host, output, errors} = await setup(t, 'notice-only');
 	await host.finish(end);
 	t.false(host.claimsStdout);
-	t.is(output(), '');
-	t.true(errors().includes('sample: Notice-only plugin is ready'));
+	t.true(output().includes('sample: Notice-only plugin is ready'));
+	t.is(errors(), '');
 });
 
-test('notices are kept out of a reporter plugin stdout stream', async t => {
+test('notices are delivered to the reporter that owns stdout', async t => {
 	const {host, output, errors} = await setup(t, 'notices');
 	host.publish({type: 'run-start', runId: 1, plan: {titlePrefixes: new Map()}});
 	await host.finish(end);
 	t.true(host.claimsStdout);
-	t.false(output().includes('Waiting for service'));
-	t.false(output().includes('Startup notice'));
-	t.true(errors().includes('Waiting for service'));
-	t.true(errors().includes('Startup notice'));
+	t.true(output().includes('Waiting for service'));
+	t.true(output().includes('Startup notice'));
+	t.is(errors(), '');
 });
 
 test('invalid plugin notices use the existing fatal protocol failure path', async t => {

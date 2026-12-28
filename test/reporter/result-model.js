@@ -1,6 +1,62 @@
+import {Buffer} from 'node:buffer';
+
 import test from '@ava/test';
 
-import ResultModel from '../../lib/reporter/result-model.js';
+import ResultModel, {outputTailLimit} from '../../lib/reporter/result-model.js';
+
+test('bounds unattributed output by bytes and records the exact elided prefix', t => {
+	const model = new ResultModel();
+	model.startRun({retain: false});
+	model.observe({type: 'worker-stdout', testFile: 'a', chunk: Buffer.alloc(outputTailLimit - 2, 0x61)});
+	model.observe({type: 'worker-stderr', testFile: 'b', chunk: Buffer.from('😺xy')});
+	t.is(model.outputBytes, outputTailLimit);
+	t.is(model.outputElided, 4);
+	const bytes = Buffer.concat(model.output.map(chunk => chunk.bytes));
+	t.is(bytes.length, outputTailLimit);
+	t.true(bytes.toString().endsWith('😺xy'));
+	model.startRun({retain: true});
+	t.is(model.outputElided, 0);
+	t.is(model.outputBytes, 0);
+});
+
+test('retains output through completion and keeps rerun hooks distinct', t => {
+	const model = new ResultModel();
+	const send = event => model.observe({testFile: 'a', ...event});
+	model.startRun({retain: false});
+	send({type: 'selected-test', title: 'test'});
+	send({
+		type: 'test-output', context: {type: 'test', title: 'test'}, label: 'log', chunk: Buffer.from('before'),
+	});
+	send({type: 'test-passed', title: 'test'});
+	send({
+		type: 'test-output', context: {type: 'test', title: 'test'}, label: 'log', chunk: Buffer.from('after'),
+	});
+	const result = model.files.get('a').entries[0];
+	t.deepEqual(result.output.map(({chunk}) => chunk.toString()), ['before', 'after']);
+	send({
+		type: 'hook-finished', outputId: 0, title: 'setup', logs: [],
+	});
+	send({
+		type: 'test-output', context: {type: 'hook', id: 0, title: 'setup'}, label: 'log', chunk: Buffer.from('hook'),
+	});
+	const hook = model.files.get('a').entries[1];
+	t.is(hook.type, 'hook-finished');
+	t.is(hook.output[0].chunk.toString(), 'hook');
+
+	model.startRun({retain: true});
+	send({type: 'selected-test', title: 'test'});
+	t.is(result.output, undefined);
+	send({
+		type: 'test-output', context: {type: 'hook', id: 0, title: 'setup'}, label: 'log', chunk: Buffer.from('new hook'),
+	});
+	send({
+		type: 'hook-finished', outputId: 0, title: 'setup', logs: [],
+	});
+	const {entries} = model.files.get('a');
+	t.true(hook.stale);
+	t.is(entries.at(-1).output[0].chunk.toString(), 'new hook');
+	t.falsy(entries.at(-1).stale);
+});
 
 test('records results and retains stale files across partial reruns', t => {
 	const model = new ResultModel();

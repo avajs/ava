@@ -14,10 +14,68 @@ const sortFixture = fileURLToPath(new URL('../../test-tap/fixture/sort-tests/', 
 const interactiveFixture = fileURLToPath(new URL('fixtures/', import.meta.url));
 const interactiveTerminal = new URL('fixtures/interactive-terminal.js', import.meta.url).href;
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const outputFixture = fileURLToPath(new URL('fixtures/output-stream.js', import.meta.url));
+const rawOutputFixture = fileURLToPath(new URL('fixtures/raw-output.js', import.meta.url));
+const timeoutOutputFixture = fileURLToPath(new URL('fixtures/output-timeout.js', import.meta.url));
+const pendingOutputFixture = fileURLToPath(new URL('fixtures/output-pending.js', import.meta.url));
 
 const run = (args, cwd = fixture, isCi = false) => execaNode(cli, args, {
 	cwd,
 	env: {AVA_FORCE_CI: isCi ? 'ci' : 'not-ci', AVA_FAKE_SCM_ROOT: '.fake-root'},
+});
+
+for (const workerArgs of [[], ['--no-worker-threads']]) {
+	test(`attributes buffered and late output to its async owner (${workerArgs.length > 0 ? 'process' : 'thread'})`, async t => {
+		const {stdout, stderr} = await run([...workerArgs, outputFixture], root);
+		const first = stdout.slice(stdout.indexOf('PASS first'), stdout.indexOf('PASS second'));
+		const second = stdout.slice(stdout.indexOf('PASS second'), stdout.indexOf('Summary'));
+		t.true(first.includes('first output'), stdout);
+		t.true(first.includes('first instant'), stdout);
+		t.true(first.includes('first late output'), stdout);
+		t.false(first.includes('second output'), stdout);
+		t.true(second.includes('second output'), stdout);
+		t.true(second.includes('second instant'), stdout);
+		t.true(stdout.includes('before hook'), stdout);
+		t.true(stdout.includes('before instant'), stdout);
+		t.is((stdout.match(/before log/g) ?? []).length, 1, stdout);
+		t.true(stdout.includes('after hook'), stdout);
+		t.true(stdout.includes('Unattributed output: shared logger'), stdout);
+		t.true(stdout.includes('outside a test'), stdout);
+		t.false(stderr.includes('first output'));
+	});
+}
+
+for (const workerArgs of [[], ['--no-worker-threads']]) {
+	test(`redirected worker output is preserved in full (${workerArgs.length > 0 ? 'process' : 'thread'})`, async t => {
+		const {stdout, stderr} = await run([...workerArgs, rawOutputFixture], root);
+		t.true(stdout.includes('PASS 1 passed'));
+		t.is(stderr.length, 200_000);
+		t.is((stderr.match(/a/g) ?? []).length, 100_000);
+		t.is((stderr.match(/b/g) ?? []).length, 100_000);
+	});
+}
+
+test('TAP retains attributed and unattributed stream output as comments', async t => {
+	const {stdout, stderr} = await run(['--tap', outputFixture], root);
+	t.true(stdout.startsWith('TAP version 13\n'), stdout);
+	t.true(stdout.includes('first late output'), stdout);
+	t.true(stdout.includes('second output'), stdout);
+	t.true(stdout.includes('before hook'), stdout);
+	t.true(stdout.includes('outside a test'), stdout);
+	t.false(stderr.includes('first late output'));
+});
+
+test('preserves test output from timed-out teardown and pending tests', async t => {
+	for (const [fixturePath, args, expected] of [
+		[timeoutOutputFixture, [], 'teardown output'],
+		[pendingOutputFixture, ['--timeout=2s'], 'pending output'],
+	]) {
+		const {stdout, exitCode} = await execaNode(cli, [...args, fixturePath], { // eslint-disable-line no-await-in-loop
+			cwd: root, env: {AVA_FORCE_CI: 'not-ci'}, reject: false,
+		});
+		t.is(exitCode, 1, stdout);
+		t.true(stdout.includes(expected), stdout);
+	}
 });
 
 for (const {title, args, visible} of [
@@ -51,11 +109,15 @@ for (const watching of [false, true]) {
 		};
 
 		await waitFor('◌ slow interactive test');
+		child.stdin.write('o');
+		await waitFor('worker output marker');
+		child.stdin.write('o');
 		child.stdin.write('t*interactive*\r');
 		await waitFor('--match=*interactive*');
 		child.kill('SIGINT');
 		const result = await child;
 		t.is(result.exitCode, 1);
+		t.true(result.stderr.includes('worker output marker'));
 		t.is((result.stdout.match(/Resume with:/g) ?? []).length, 1);
 		const resume = result.stdout.split('\n').find(line => line.includes('Resume with:'));
 		t.true(resume.includes('Resume with: pnpm exec ava'));
@@ -171,7 +233,7 @@ for (const watching of [false, true]) {
 		};
 
 		if (!watching) {
-			await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)});
+			await waitFor('Press i for interactive mode');
 			child.stdin.write('i');
 		}
 

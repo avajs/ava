@@ -264,9 +264,21 @@ test('reports worker errors and keeps worker output separate', t => {
 	status.emit({type: 'worker-failed', testFile: file('b.js'), nonZeroExitCode: 1});
 	status.emit({type: 'worker-stdout', chunk: Buffer.from('stdout')});
 	status.emit({type: 'worker-stderr', chunk: Buffer.from('stderr\n')});
+	t.is(std.text, '');
 	reporter.endRun();
+	t.is(std.text, 'stdoutstderr\n');
 	snapshot(t, output, 'report');
 	snapshot(t, std, 'worker output');
+});
+
+test('replays worker output to the current stream when the view changes', t => {
+	const {std, reporter, status} = setup();
+	status.emit({type: 'worker-stdout', chunk: Buffer.from('worker output\n')});
+	const current = new FakeStream();
+	reporter.stdStream = current;
+	reporter.endRun();
+	t.is(std.text, '');
+	t.is(current.text, 'worker output\n');
 });
 
 test('reports pending tests and their logs on timeout and interruption', t => {

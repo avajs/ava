@@ -88,7 +88,8 @@ test('forced-color logs are stripped and notices never precede TAP on stdout', a
 	t.true(/^TAP version 13\r?\n/.test(stdout));
 	t.regex(stdout, /red log/);
 	t.false(stdout.includes('\u{1B}'));
-	t.regex(stderr, /Experiments are enabled/);
+	t.regex(stdout, /# .*Experiments are enabled/);
+	t.notRegex(stderr, /Experiments are enabled/);
 });
 
 for (const workerArgs of [[], ['--no-worker-threads']]) {

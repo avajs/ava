@@ -138,9 +138,9 @@ Omitting `scope` means session scope. Use `{type: 'run', runId}` for a run, or `
 Messages may contain ANSI SGR styling. The renderer preserves styling when color is enabled, removes other terminal controls, preserves newlines and tabs, and applies its own severity colors. No separate `plain` field is needed.
 
 - **Buffering.** Notices produced before `configure` completes, which includes the config-loading ones that print before argv is even parsed, are buffered by the host. If startup fails, the buffer is flushed to stderr, before the error message. Otherwise it's handled once claims are resolved.
-- **Who renders.** If a plugin claims stdout, the host writes notices to stderr. Otherwise the default reporter prints them safely around progress; interaction retains them in a dedicated view and the verbose output view without stealing test selection. *Future:* a plugin opts in with `receivesNotices` in its `configure()` result. If a stdout-claiming plugin has opted in, it's responsible for rendering notices, otherwise the host still writes them to stderr. Observers that opted in, such as a plugin that writes a results file, get them too, regardless of who renders them.
-- **Delivery to plugins (*future*).** Consuming host notices through the broadcast stream remains unimplemented. It would need to preserve stable source/ID identity, replacement, and scope expiry, including notices published during runs.
-- **TAP.** The TAP plugin doesn't opt in, so its notices go to stderr. For TAP users this changes the experiments warning from "suppressed" to "shown on stderr". It also fixes the config messages that currently reach stdout ahead of the TAP stream.
+- **Who renders.** If a plugin claims stdout, the host broadcasts notices to active reporter plugins, and the stdout claimant is responsible for rendering them. Otherwise the default reporter prints them safely around progress; interaction retains them in a dedicated view and the verbose output view without stealing test selection. Pending notices can still go to stderr with a startup error.
+- **Delivery to plugins.** Notice messages carry the source, ID, level, message, and scope. They can arrive before the first run or during a run. Notice publications are deduplicated and changed publications replace retained entries in the host; scope expiry is not currently broadcast.
+- **TAP.** The TAP plugin renders notices as comments, after the TAP version line, leaving stderr for worker output.
 
 ## Flags
 
@@ -294,8 +294,6 @@ type Terminal = {
 
 type ConfigureResult = {
 	/* … */
-	// Opt in to `notice` messages. A stdout-claiming plugin that opts in renders them, otherwise AVA writes them to stderr.
-	readonly receivesNotices?: boolean;
 	readonly contributions?: Contributions;
 };
 
@@ -307,14 +305,6 @@ type Contributions = {
 	// Extension point: globs, require hooks.
 };
 
-type Notice = {
-	readonly level: 'info' | 'warning';
-	readonly code: string; // Stable identifier, e.g. `experiments-enabled`.
-	readonly message: string; // May contain ANSI styling.
-};
-
-// Added to `RunMessage`: not run-scoped, sent after `ready` and before the first `run-start`, only to opted-in plugins.
-type NoticeMessage = {readonly type: 'notice'; readonly notice: Notice};
 ```
 
 Also future:

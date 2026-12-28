@@ -102,7 +102,9 @@ export default async function plugin({negotiateProtocol}) {
 			const released = scenario === 'multiple' && index === 1 && (message.type === 'run-end' || message.type === 'end-of-stream')
 				? once(control, 'message')
 				: undefined;
-			process.stdout.write(`${JSON.stringify({index, type: message.type, seq: message.seq})}\n`);
+			process.stdout.write(`${JSON.stringify({
+				index, type: message.type, seq: message.seq, ...message.type === 'notice' && {notice: message.notice},
+			})}\n`);
 			if (scenario === 'early') {
 				return;
 			}

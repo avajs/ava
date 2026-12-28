@@ -113,7 +113,7 @@ export namespace Plugin {
 	export type NoticeProtocol = {
 		/**
 		Publishes a notice after activation, including during a run. AVA assigns this plugin as the source, retains it
-		separately from test results, and prints it on stderr when a reporter owns stdout.
+		separately from test results. A reporter that owns stdout receives notices through `observe()`.
 		*/
 		publishNotice(notice: Notice): void;
 	};
@@ -378,6 +378,10 @@ export namespace Plugin {
 		*/
 		readonly type: 'lifecycle-function-finished';
 		/**
+		Identifies this hook invocation for `test-output` events from the same file and run.
+		*/
+		readonly outputId: number;
+		/**
 		Absolute path of the test file.
 		*/
 		readonly testFile: string;
@@ -399,6 +403,10 @@ export namespace Plugin {
 		A setup function, postcondition, or setup teardown failed.
 		*/
 		readonly type: 'lifecycle-function-failed';
+		/**
+		Identifies this hook invocation for `test-output` events from the same file and run.
+		*/
+		readonly outputId: number;
 		/**
 		Identifies failures in `afterEach` or `after` postconditions, including their `.always` variants.
 		Absent for setup and teardown failures.
@@ -560,6 +568,16 @@ export namespace Plugin {
 		readonly failFast: boolean;
 	} | {
 		/**
+		Output from a labeled writable stream. It may arrive after the test or hook has finished.
+		*/
+		readonly type: 'test-output';
+		readonly testFile: string;
+		readonly context?: {readonly type: 'test'; readonly title: string}
+			| {readonly type: 'hook'; readonly title: string; readonly id: number};
+		readonly label: string;
+		readonly chunk: Uint8Array;
+	} | {
+		/**
 		Output written by the worker. `worker-stdout` is its stdout, `worker-stderr` its stderr.
 		*/
 		readonly type: 'worker-stdout' | 'worker-stderr';
@@ -684,6 +702,12 @@ export namespace Plugin {
 		*/
 		readonly suggestedExitCode: number;
 		readonly sync: true;
+	} | {
+		/**
+		A notice to display when this reporter owns stdout. Notices may arrive before the first run.
+		*/
+		readonly type: 'notice';
+		readonly notice: Notice & {readonly source: string; readonly scope: NonNullable<Notice['scope']>};
 	} | {
 		/**
 		The last message. Watch mode produces many runs but a single end of stream. AVA waits for the handler to return,

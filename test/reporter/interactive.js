@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 import {PassThrough, Writable} from 'node:stream';
 import {stripVTControlCharacters} from 'node:util';
 
@@ -7,6 +8,7 @@ import figures from 'figures';
 import {chalk, set as setChalk} from '../../lib/chalk.js';
 import Notices from '../../lib/notices.js';
 import Interactive, {failingFiles} from '../../lib/reporter/interactive.js';
+import ResultModel, {outputTailLimit} from '../../lib/reporter/result-model.js';
 
 function setup() {
 	const pass = {type: 'test-passed', title: 'alpha'};
@@ -46,6 +48,17 @@ function setup() {
 		screen, stdin, reporter, actions, output: () => output,
 	};
 }
+
+test('shows the byte-exact elided count for the unattributed output tail', t => {
+	const {screen, reporter} = setup();
+	const results = new ResultModel();
+	results.observe({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.alloc(outputTailLimit + 7, 0x61)});
+	reporter.results = results;
+	const lines = screen.outputLines().map(line => line.text);
+	t.true(lines.some(line => line.includes('7 preceding bytes elided')));
+	t.true(lines.some(line => line.includes('Rerun with redirected output')));
+	t.is(lines.at(-1).length, outputTailLimit);
+});
 
 test('navigates, expands, scrolls and searches retained results', t => {
 	const {screen, stdin, output} = setup();

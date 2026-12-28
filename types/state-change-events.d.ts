@@ -126,6 +126,12 @@ export type StateChangeEvent = {
 		temporaryFiles: string[];
 	};
 } | {
+	type: 'test-output';
+	testFile: string;
+	context?: {type: 'test'; title: string} | {type: 'hook'; title: string; id: number};
+	label: string;
+	chunk: Uint8Array;
+} | {
 	type: 'worker-stdout';
 	chunk: Uint8Array;
 	testFile: string;
