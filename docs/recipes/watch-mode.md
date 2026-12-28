@@ -18,6 +18,20 @@ Please note that integrated debugging and the TAP reporter are unavailable when 
 
 AVA uses `fs.watch()`. Support for `recursive` mode is required. Note that this has only become available on Linux since Node.js 20. [Other caveats apply](https://nodejs.org/api/fs.html#caveats), for example this won't work well on network filesystems and Docker host mounts.
 
+## Waiting for changes to settle
+
+AVA waits 500ms after the last file change before rerunning tests. Each new change restarts the wait. If your build writes several files in succession, you can increase the wait to avoid running tests while the build is still in progress.
+
+Set `watchMode.fsIdle` in your [configuration][config] to a time string such as `'2s'` or `'750ms'`. The duration must be a positive whole number of milliseconds.
+
+```js
+export default {
+	watchMode: {
+		fsIdle: '2s',
+	},
+};
+```
+
 ## Ignoring changes
 
 By default AVA watches for changes to all files, except for those with `.snap.md` or `.tsbuildinfo` extensions, `ava.config.*` and files in [certain directories](https://github.com/novemberborn/ignore-by-default/blob/master/index.js) as provided by the [`ignore-by-default`] package.
