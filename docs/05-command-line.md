@@ -32,6 +32,7 @@ Options:
   -c, --concurrency        Max number of test files running at the same time
                            (default: CPU cores)                         [number]
       --fail-fast          Stop after first test failure               [boolean]
+  -i, --interactive        Navigate results during and after the run   [boolean]
   -m, --match              Only run tests with matching title (can be repeated)
                                                                         [string]
       --no-worker-threads  Don't use worker threads                    [boolean]
@@ -42,7 +43,7 @@ Options:
   -T, --timeout            Set global timeout (milliseconds or human-readable,
                            e.g. 10s, 2m)                                [string]
   -u, --update-snapshots   Update snapshots                            [boolean]
-  -v, --verbose            Enable verbose output (default)             [boolean]
+  -v, --verbose            Show individual test results grouped by file [boolean]
   -w, --watch              Re-run tests when files change              [boolean]
 
 Examples:
@@ -220,9 +221,25 @@ This deletes all files in the `node_modules/.cache/ava` directory.
 
 ## Reporters
 
-AVA uses a human readable reporter by default:
+AVA uses a minimal human-readable reporter by default. It shows failures and test logs, with a progress indicator in terminals. The most recently displayed completion remains visible until another replaces it; when interaction is available, the `i` hint appears below it. Use `--verbose` to show individual results grouped by test file. CI always uses verbose human-readable output, even with `--no-verbose`. Slow test durations are shown only with `--serial`, since concurrent tests can affect each other's timings:
+
+Known failures are marked with `⚑`.
 
 <img src="../media/verbose-reporter.png" width="294">
+
+Use `--interactive` (or `-i`) to navigate results as tests run and afterward. During an ordinary terminal run, press `i` to enter the same view. Move with the arrow keys, jump to the first or last item with Home / End, jump between tests with `{` / `}` or failures with `[` / `]`, and press Enter or Space to expand a file or result. Jumps expand available details and close the previous result. Use Page Up / Page Down to scroll long details (on a Mac keyboard, try Fn + Up / Down). Movement stops automatic following; Escape resumes it, closing automatically opened details but keeping manually opened details. Press `?` for help; `?` or Escape closes it.
+
+Type `/` to search names, logs, and errors without hiding results. Search initially uses the active run filters; Tab switches to all retained results. Arrows move between matches while entering the query and after Enter. Escape returns to ordinary navigation. Press `o` for verbose output grouped by file, starting at the selected result, and again to return to the tree. Unattributed stdout/stderr is shown separately for the latest run. Full terminal output is temporarily spooled to a private file and restored at the regular reporter's verbosity when interaction closes.
+
+Press `p` to edit file patterns or `t` to edit title patterns. The editor shows the current patterns; Ctrl+U empties the input, and Enter with an empty input clears that filter. Escape cancels editing. These replace the corresponding CLI filters and accept multiple space-separated patterns; quote patterns containing spaces. File patterns support the CLI's line-number syntax. Confirming changes starts a run, or coalesces them into one follow-up during an active run. `r` reruns these filters; `a` runs everything once without changing them and can be queued during a run. After a run, `R` reruns the selected test or file, `f` reruns failing files, `u` confirms a snapshot update for the current filters, and `c` clears retained results without rerunning. Other configuration and CLI options still apply.
+
+Press `w` to toggle watching. Enabling it starts observation immediately; reruns wait for the current run to finish. Disabling it leaves the browser open, stops automatic reruns, and lets the active run finish. Manual reruns remain available. During a run, `q` returns to inline output without aborting, and `i` can re-enter. In watch mode, `q` also stops watching and drops queued reruns. After an ordinary interactive run, `q` exits with the most recent run's status. Ctrl+C interrupts immediately, restores the terminal, and prints a copyable invocation with the edited filters. The invocation uses the package manager named in the project's `package.json` under `devEngines.packageManager`, falling back to `npx` when none is specified. Interactive mode requires terminal input and output and is unavailable in CI and with reporter plugins.
+
+After a run, `d` starts debugging the selected file, temporarily overriding the run filters. AVA displays the PID and loopback inspector host and port, requests that the terminal copy the PID to the clipboard, and waits for debugger attachment before loading the file. Clipboard support depends on the terminal. Attach using [VS Code or Chrome](./recipes/debugging-with-vscode.md#attaching-to-an-interactive-debug-run), or [JetBrains and other Node.js inspector clients](./recipes/debugging-with-webstorm.md#attaching-to-an-interactive-debug-run). Press `c` to continue if attachment is not detected, then resume in the debugger if paused. Escape leaves the debugger view without disconnecting; `e` reopens it while waiting. During debugging, `d` disconnects instead; a remote disconnect also releases the run. Automatic watch reruns pause until disconnect, then accumulated changes produce one catch-up run. Press `s` to view status and internal watch diagnostics. The title bar uses an accent by default; `B` switches to a tinted alternative for comparison.
+
+Core and plugin notices are kept separately from test results. The browser shows a compact notice group; select it and press Enter to see individual notices, then expand a notice for its full text. New notices do not move the selected test or change test counts. The verbose output view includes notices too. Clearing results with `c` does not clear notices.
+
+Outside interaction, notices print as they arrive, safely around terminal progress. They go to stderr when a reporter plugin owns stdout, including TAP. Session notices survive reruns; run and file notices expire at the next run. Repeated identical notices are suppressed, while publishing a changed notice with the same source and ID replaces its retained text. Notice severity alone does not make a test fail.
 
 ### TAP reporter
 

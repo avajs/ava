@@ -12,7 +12,7 @@ You can enable watch mode using the `--watch` or `-w` flags:
 $ npx ava --watch
 ```
 
-Please note that integrated debugging and the TAP reporter are unavailable when using watch mode.
+The TAP reporter and the legacy `ava debug --watch` combination are unavailable. The interactive result browser supports file-specific debugging as described below.
 
 ## Requirements
 
@@ -36,31 +36,23 @@ If your tests write to disk they may trigger the watcher to rerun your tests. Co
 
 ### Filter tests while watching
 
-You may also filter tests while watching by using the CLI. For example, after running
+In a terminal, watch mode displays an interactive result browser while tests run and between runs:
 
 ```console
 npx ava --watch
 ```
 
-You will see a prompt like this:
+Move with the arrow keys, jump to the first or last item with Home / End, jump between tests with `{` / `}` or failures with `[` / `]`, and press Enter or Space to expand a file or result. Jumps open available details and close the previous result. Page Up / Page Down scroll long details. Movement stops following new results; Escape resumes it, closing automatically opened details while preserving manually opened ones. Type `/` to search names, logs, and errors without filtering the tree. Tab switches between active-filter and all-result search scopes. After Enter, arrows navigate matches; Escape returns to ordinary movement. Press `?` for help; `?` or Escape closes it.
 
-```console
- Type `g` followed by enter to filter test files by a glob pattern
- Type `m` followed by enter to filter tests by their title
- Type `r` followed by enter to rerun tests
- Type `u` followed by enter to update snapshots in selected tests
->
-```
+Press `o` for verbose output grouped by file, starting at the selected result. Arrow keys and Page Up / Page Down scroll this view; `o` returns to the same tree selection. Unattributed output is kept separately for the latest run. Full terminal output is temporarily spooled to a private file and restored to scrollback when interaction closes.
 
-So, to run only tests numbered like
+Press `p` to edit file patterns or `t` to edit title patterns, replacing the corresponding CLI filters. Both accept multiple space-separated patterns; quote patterns containing spaces. Confirming a filter starts a run, or coalesces edits into one follow-up during an active run. `r` reruns the filters and is ignored during a run. `a` temporarily runs everything, queuing it if necessary without discarding filters. After a run, `R` reruns the selected test or file, `f` reruns failing files, `u` confirms snapshot updates for the current filters, and `c` clears retained results without rerunning.
 
-- foo23434
-- foo4343
-- foo93823
+`q` stops watching and drops queued reruns but lets an active run finish inline; `i` can re-enter interaction until it finishes. Ctrl+C immediately interrupts and prints a copyable invocation after restoring the terminal. Results not rerun remain visible and counted as stale; partially rerun and incomplete files are identified separately.
 
-You can type `m` and press enter, then type `foo*` and press enter. This will then run all tests that match that glob.
+`w` toggles automatic watching without leaving the browser. Turning it off keeps the active run and manual rerun commands available. Turning it on again starts observing changes immediately, including during a manual run.
 
-Afterwards you can use the `r` command to run the matched tests again, or `a` command to run **all** tests.
+When input or output is not a terminal, the existing line-oriented commands remain available: type `g` followed by Enter to filter files by a glob, or `m` followed by Enter to filter titles. Commands such as `r`, `a`, and `u` are also followed by Enter.
 
 ## Dependency tracking
 
@@ -76,15 +68,19 @@ If you run AVA in your CI with watch mode, the execution will exit with an error
 
 ## Manually rerunning all tests
 
-You can quickly rerun all tests by typing <kbd>r</kbd> on the console, followed by <kbd>Enter</kbd>.
+Press <kbd>a</kbd> to rerun all tests once. In line-oriented mode, follow it with <kbd>Enter</kbd>.
 
 ## Updating snapshots
 
-You can update failing snapshots by typing <kbd>u</kbd> on the console, followed by <kbd>Enter</kbd>.
+Press <kbd>u</kbd> and confirm to update snapshots for the current filters. In line-oriented mode, follow <kbd>u</kbd> with <kbd>Enter</kbd>.
 
 ## Debugging
 
-Sometimes watch mode does something surprising like rerunning all tests when you thought only a single test would be run. To see its reasoning you can enable a debug mode. This will work best with the verbose reporter:
+After a run, select a file or one of its tests and press <kbd>d</kbd>. AVA runs just that file with a debugger, ignoring the editable filters for this run. The attachment panel shows the worker's loopback inspector WebSocket and host/port, with discovery supported for Chrome DevTools. No tests load until the debugger attaches. Debugging disables the ordinary timeout but does not make tests serial.
+
+While debugging, the title bar changes from watching to debugging. Other reruns are blocked, but file changes are still tracked. Disconnect remotely or press <kbd>d</kbd> again to release the debug run; accumulated changes produce one catch-up run afterward.
+
+Press <kbd>s</kbd> to view status and watch diagnostics in the monitoring panel. These explain which changes trigger reruns. Escape closes monitoring or the output view. Notices remain visible in their own expandable group, rather than being hidden among monitoring messages. The same diagnostics can be written to stderr:
 
 ```console
 $ DEBUG=ava:watcher npx ava --watch

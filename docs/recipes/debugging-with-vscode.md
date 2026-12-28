@@ -4,6 +4,28 @@ Translations: [Français](https://github.com/avajs/ava-docs/blob/main/fr_FR/docs
 
 You can debug your tests using [Visual Studio Code](https://code.visualstudio.com/).
 
+## Attaching to an interactive debug run
+
+In AVA's interactive view, select a test file and press `d`. Run **Debug:
+Attach to Node Process** from VS Code's Command Palette, search for the PID
+shown by AVA, and select it. AVA also requests that your terminal copy the PID
+to the clipboard; support depends on your terminal.
+
+Alternatively, open `chrome://inspect/#devices` in Chrome and select
+**inspect** for **AVA debugger: file.js** under Remote Target (the name and
+file URL identify the selected test file). AVA normally uses
+Chrome's default port, 9229. If another debugger already occupies that port,
+AVA uses 9230 instead; add `127.0.0.1:9230` under **Configure** once to
+discover it. If both ports are unavailable, stop another debugger and retry.
+Only local processes can connect, but an inspector connection grants access to
+the test process. On macOS, press `o` in AVA's debugger view to open the
+Chrome page directly.
+
+If AVA does not detect the connection, press `c` in the debugger view to
+continue; if execution is paused, resume it in the debugger. Press `d` to
+disconnect when finished. Escape leaves the debugger view without
+disconnecting; press `e` to show it again while waiting.
+
 ## Debugging with the debug terminal
 
 You can use VS Code's “JavaScript Debug Terminal” to automatically debug AVA run on the command-line.

@@ -2,12 +2,29 @@
 
 Translations: [Français](https://github.com/avajs/ava-docs/blob/main/fr_FR/docs/recipes/debugging-with-webstorm.md)
 
-**This recipe is outdated.**
+## Attaching to an interactive debug run
 
----
+In AVA's interactive view, select a test file and press `d`. In WebStorm or
+another JetBrains IDE with the JavaScript debugger:
 
-Starting with version 2016.2, [WebStorm](https://www.jetbrains.com/webstorm/) and other JetBrains IDEs (IntelliJ IDEA Ultimate, PHPStorm, PyCharm Professional, and RubyMine with installed Node.js plugin) allow you to debug AVA tests.
+1. Open **Run → Edit Configurations**, add an **Attach to Node.js/Chrome**
+   configuration, and enter the host and port shown by AVA.
+2. Start the configuration with **Debug** and continue in the IDE if execution
+   is paused.
 
+AVA normally uses `127.0.0.1:9229`; if that port is occupied, it uses
+`127.0.0.1:9230`. Use the actual port shown in the debugger view. If AVA
+does not detect the connection, press `c` in that view to continue. Press `d`
+to disconnect, or Escape to leave the view without disconnecting.
+
+Other Node.js inspector clients can use the same host and port. If a client
+requires a WebSocket URL instead, open `http://<host>:<port>/json/list` and use
+the `webSocketDebuggerUrl` value. The endpoint grants access to the test
+process; share it only with trusted debuggers.
+
+## Legacy launch configurations
+
+**The following launch instructions are outdated.**
 
 ## Setup using Node.js
 
