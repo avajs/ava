@@ -444,15 +444,25 @@ test('log from tests', t => ava(a => {
 	a.log('another log message from a test');
 	a.log({b: 1, c: {d: 2}}, 'complex log', 5, 5.1);
 	a.log();
+	a.log('');
 	(a.log)('bound');
+	const circular = {a: 1};
+	circular.self = circular;
+	a.log('tokens: %s %d %i %f %j %o %O %%', 'str', '2.5', '3.9', '4.25', circular, {x: 1}, [1, 2], 'extra');
+	a.log('100%%');
+	a.pass();
 }).run().then(result => {
+	t.equal(result.passed, true);
 	t.same(
 		result.logs,
 		[
 			'a log message from a test',
 			'another log message from a test',
 			'{\n  b: 1,\n  c: {\n    d: 2,\n  },\n} complex log 5 5.1',
+			'',
 			'bound',
+			'tokens: str 2.5 3 4.25 [Circular] {\n  x: 1,\n} [\n  1,\n  2,\n] % extra',
+			'100%%',
 		],
 	);
 }));
