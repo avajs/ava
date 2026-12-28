@@ -19,7 +19,7 @@ test('normalizes Node-internal locations without changing application locations'
 });
 
 test(async t => {
-	const {default: TapReporter} = await import('../../lib/reporters/tap.js');
+	const {default: TapReporter} = await import('../../lib/reporter/tap.js');
 
 	const run = (type, sanitizers = []) => t => {
 		t.plan(1);

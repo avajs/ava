@@ -28,6 +28,25 @@ test('a stdout claimant crash aborts the CLI run', async t => {
 	t.false(stderr.includes('flush timed out'));
 });
 
+test('prints startup and live plugin notices on stderr without failing successful tests', async t => {
+	const {exitCode, stdout, stderr} = await run(['--tap', 'basic.js'], 'notices');
+	t.is(exitCode, 0);
+	t.true(stderr.includes('tap: Startup notice'));
+	t.true(stderr.includes('tap: Waiting for service'));
+	t.true(stderr.includes('tap: Service ready'));
+	t.true(stderr.includes('File notice'));
+	t.is((stderr.match(/Waiting for service/g) ?? []).length, 1);
+	t.is((stderr.match(/Service ready/g) ?? []).length, 1);
+	t.false(stdout.includes('Startup notice'));
+	t.false(stdout.includes('File notice'));
+});
+
+test('invalid live notices abort through the plugin failure path', async t => {
+	const {exitCode, stderr} = await run(['--tap', 'pending.js'], 'invalid-notice');
+	t.is(exitCode, 1);
+	t.regex(stderr, /Plugin tap: Invalid notice/);
+});
+
 test('a plugin crash after fail-fast stops pending workers', async t => {
 	t.timeout(90_000);
 	const {exitCode, stderr, timedOut} = await run(

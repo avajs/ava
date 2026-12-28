@@ -84,7 +84,39 @@ export namespace Plugin {
 	`configure()`, which gets a `ConfigureContext` instead, since the plugin isn't known to be active yet.
 	*/
 	export type Protocol<Capabilities extends Capability = Capability> = ProtocolInfo
+		& NoticeProtocol
 		& ('reporter' extends Capabilities ? ReporterProtocol : unknown);
+
+	export type Notice = {
+		/**
+		Stable within this plugin. Publishing the same ID replaces its retained notice, without changing its position.
+		Unchanged notices are not printed again.
+		*/
+		readonly id: string;
+		/**
+		Presentation severity, not a failed test or an instruction to abort. Fatal errors must still reject or throw.
+		*/
+		readonly level: 'info' | 'warning' | 'error';
+		/**
+		Plain text. AVA handles styling and output routing.
+		*/
+		readonly message: string;
+		/**
+		Session notices survive reruns. Run and file notices expire when another run starts; late notices for an older
+		run are ignored. Defaults to session scope.
+		*/
+		readonly scope?: {readonly type: 'session'}
+			| {readonly type: 'run'; readonly runId: number}
+			| {readonly type: 'file'; readonly runId: number; readonly testFile: string};
+	};
+
+	export type NoticeProtocol = {
+		/**
+		Publishes a notice after activation, including during a run. AVA assigns this plugin as the source, retains it
+		separately from test results, and prints it on stderr when a reporter owns stdout.
+		*/
+		publishNotice(notice: Notice): void;
+	};
 
 	/**
 	The parts of the protocol for plugins with the `reporter` capability.

@@ -1,0 +1,150 @@
+import {Buffer} from 'node:buffer';
+import {once} from 'node:events';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+import test from '@ava/test';
+import {execaNode} from 'execa';
+
+import {available} from '../../lib/watcher.js';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const terminal = new URL('fixtures/interactive-terminal.js', import.meta.url).href;
+const entry = new URL('../../entrypoints/main.js', import.meta.url).href;
+
+const runTest = available(root) ? test : test.skip;
+for (const remote of [false, true]) {
+	runTest.serial(`debugs one file, pauses watch changes, and catches up after ${remote ? 'remote' : 'AVA'} disconnects`, async t => {
+		t.timeout(20_000);
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-interactive-debug-'));
+		t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+		const file = path.join(directory, 'test.mjs');
+		const source = `import test from ${JSON.stringify(entry)};\ntest('debug target', t => { console.error('executed debug target'); t.pass(); });\n`;
+		await fs.writeFile(file, source);
+		const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--watch', '--no-color', 'test.mjs'], {
+			cwd: directory, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', terminal], reject: false,
+		});
+		t.teardown(() => {
+			child.stdin.write('dq');
+			child.kill('SIGKILL');
+		});
+		let output = '';
+		let stderr = '';
+		child.stdout.on('data', chunk => {
+			output += chunk;
+		});
+		child.stderr.on('data', chunk => {
+			stderr += chunk;
+		});
+		const waitFor = async text => {
+			const signal = AbortSignal.timeout(5000);
+			while (!output.includes(text)) {
+				try {
+					await once(child.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
+				} catch (error) {
+					throw new Error(`Waiting for ${text}: ${output.slice(-1500)}\n${stderr.slice(-1000)}`, {cause: error});
+				}
+			}
+		};
+
+		await waitFor('✦');
+		output = '';
+		await waitFor('r rerun');
+		output = '';
+		child.stdin.write('gd');
+		await waitFor('Waiting for debugger');
+		t.true(output.includes('debugging'));
+		const pid = output.match(/Find and select PID (\d+)/)?.[1];
+		t.truthy(pid);
+		t.true(output.includes(`\u{1B}]52;c;${Buffer.from(pid).toString('base64')}\u{7}`));
+		const port = output.match(/Configure network target 127\.0\.0\.1:(\d+)/)?.[1] ?? '9229';
+		const discovery = await fetch(`http://127.0.0.1:${port}/json/list`);
+		const [target] = await discovery.json();
+		const url = target.webSocketDebuggerUrl;
+		await fs.writeFile(file, `${source}\n// change during debugging\n`);
+		const socket = new WebSocket(url);
+		t.teardown(() => socket.close());
+		await once(socket, 'open', {signal: AbortSignal.timeout(3000)});
+		socket.send(JSON.stringify({id: 1, method: 'Runtime.runIfWaitingForDebugger'}));
+		await waitFor('Debugger attached');
+		await new Promise(resolve => {
+			setTimeout(resolve, 300);
+		});
+		t.is((stderr.match(/executed debug target/g) ?? []).length, 2);
+		if (remote) {
+			socket.close();
+		} else {
+			child.stdin.write('d');
+		}
+
+		await waitFor('Debugger disconnected');
+		while ((stderr.match(/executed debug target/g) ?? []).length < 3) {
+			await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
+		}
+
+		await waitFor('✦');
+		child.stdin.write('q');
+		const result = await child;
+		t.is(result.exitCode, 0);
+		t.is((result.stderr.match(/executed debug target/g) ?? []).length, 3);
+	});
+}
+
+runTest('enabling watch observes changes during the active ordinary run', async t => {
+	t.timeout(15_000);
+	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-interactive-watch-'));
+	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+	const file = path.join(directory, 'test.mjs');
+	const source = `import test from ${JSON.stringify(entry)};
+test('transition target', async t => {
+	console.error('watch transition run');
+	await new Promise(resolve => setTimeout(resolve, 1000));
+	t.pass();
+});
+`;
+	await fs.writeFile(file, source);
+	const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--interactive', '--no-color', 'test.mjs'], {
+		cwd: directory, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', terminal], reject: false,
+	});
+	t.teardown(() => child.kill('SIGKILL'));
+	let output = '';
+	let stderr = '';
+	child.stdout.on('data', chunk => {
+		output += chunk;
+	});
+	child.stderr.on('data', chunk => {
+		stderr += chunk;
+	});
+	const waitFor = async text => {
+		const signal = AbortSignal.timeout(8000);
+		try {
+			while (!output.includes(text)) {
+				await once(child.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
+			}
+		} catch (error) {
+			throw new Error(`Waiting for ${text}: ${output.slice(-1200)}\n${stderr}`, {cause: error});
+		}
+	};
+
+	await waitFor('◌ transition target');
+	child.stdin.write('w');
+	await waitFor('● watch');
+	child.stdin.write('s');
+	await waitFor('Watching for changes');
+	output = '';
+	await fs.writeFile(file, `${source}\n// change during the ordinary run\n`);
+	await waitFor('Detected change in test.mjs');
+	t.is((stderr.match(/watch transition run/g) ?? []).length, 1);
+	while ((stderr.match(/watch transition run/g) ?? []).length < 2) {
+		await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
+	}
+
+	output = '';
+	await waitFor('r rerun');
+	child.stdin.write('q');
+	const result = await child;
+	t.is(result.exitCode, 0);
+	t.is((result.stderr.match(/watch transition run/g) ?? []).length, 2);
+});

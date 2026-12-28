@@ -20,7 +20,7 @@ export default async function plugin({negotiateProtocol}) {
 	const negotiation = negotiateProtocol([scenario.startsWith('unsupported') ? 'unsupported' : 'experimental'], {
 		version: '1.0.0',
 		namespace: scenario === 'namespace' ? 'wrong' : namespace,
-		capabilities: scenario === 'capability' ? ['future'] : (scenario === 'claim-capability' ? [] : ['reporter']),
+		capabilities: scenario === 'capability' ? ['future'] : (['claim-capability', 'notice-only'].includes(scenario) ? [] : ['reporter']),
 		flags: scenario === 'no-flags'
 			? undefined
 			: {
@@ -35,8 +35,10 @@ export default async function plugin({negotiateProtocol}) {
 
 			return {
 				active: scenario !== 'inactive' && scenario !== 'inactive-cleanup' && scenario !== 'inactive-exit-one',
-				claims: scenario === 'no-stdout' ? [] : ['stdout'],
-				diagnostics: scenario.startsWith('diagnostic') ? [{level: 'error', message: 'invalid options'}] : [],
+				...scenario !== 'notice-only' && {claims: scenario === 'no-stdout' ? [] : ['stdout']},
+				diagnostics: scenario === 'notices'
+					? [{level: 'warning', message: 'Startup notice'}]
+					: (scenario.startsWith('diagnostic') ? [{level: 'error', message: 'invalid options'}] : []),
 			};
 		},
 	});
@@ -52,6 +54,11 @@ export default async function plugin({negotiateProtocol}) {
 		if (scenario === 'inactive-exit-one') {
 			process.exit(1);
 		}
+	}
+
+	if (scenario === 'notice-only') {
+		protocol.publishNotice({id: 'service', level: 'info', message: 'Notice-only plugin is ready'});
+		return;
 	}
 
 	process.stdout.write(`${JSON.stringify({context, forceColor: process.env.FORCE_COLOR, identifier: protocol.identifier})}\n`);
@@ -71,6 +78,27 @@ export default async function plugin({negotiateProtocol}) {
 	const control = scenario === 'multiple' ? new BroadcastChannel(context.options.controlChannel) : undefined;
 	const observe = async (messages, index) => {
 		for await (const message of messages) {
+			if (scenario === 'invalid-notice') {
+				protocol.publishNotice({id: 'invalid', level: 'fatal', message: 'Invalid'});
+			}
+
+			if (scenario === 'notices' && message.type === 'run-start') {
+				const notice = {
+					id: 'service', source: 'ava', level: 'info', message: 'Waiting for service', scope: {type: 'run', runId: message.runId},
+				};
+				protocol.publishNotice(notice);
+				protocol.publishNotice(notice);
+			}
+
+			if (scenario === 'notices' && message.type === 'event') {
+				protocol.publishNotice({
+					id: 'service', level: 'info', message: 'Service ready', scope: {type: 'run', runId: message.runId},
+				});
+				protocol.publishNotice({
+					id: 'file', level: 'error', message: 'File notice', scope: {type: 'file', runId: message.runId, testFile: message.event.testFile},
+				});
+			}
+
 			const released = scenario === 'multiple' && index === 1 && (message.type === 'run-end' || message.type === 'end-of-stream')
 				? once(control, 'message')
 				: undefined;
