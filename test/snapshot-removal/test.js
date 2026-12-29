@@ -10,7 +10,7 @@ import {withTemporaryFixture} from '../helpers/with-temporary-fixture.js';
 import {testSnapshotPruning} from './helpers/macros.js';
 
 // To update the test fixture templates, run:
-// npx test-ava test/snapshot-removal/** -- --update-fixture-snapshots
+// pnpm exec ava test/snapshot-removal/** -- --update-fixture-snapshots
 
 // Serial execution is used here solely to reduce the burden on CI machines.
 

@@ -37,7 +37,7 @@
 		},
 		"packageManager": {
 			"name": "pnpm",
-			"version": "^12.15.0",
+			"version": "^12.31.0",
 			"onFail": "download"
 		}
 	},
@@ -127,7 +127,7 @@
 		"yargs": "^18.2.0"
 	},
 	"devDependencies": {
-		"@ava/test": "github:avajs/test",
+		"@ava/test": "npm:ava@^8.6.1",
 		"@ava/typescript": "^7.0.0",
 		"@sindresorhus/tsconfig": "^8.1.0",
 		"@types/node": "^26.6.5",

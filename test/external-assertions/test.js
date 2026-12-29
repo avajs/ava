@@ -19,7 +19,7 @@ for (const [label, selector] of Object.entries({
 	'^26': /^26\./,
 })) {
 	// Tests need to be declared for all versions, so that snapshots can be
-	// updated by running `npx test-ava -u test/external-assertions/test.js` for
+	// updated by running `pnpm exec ava -u test/external-assertions/test.js` for
 	// each supported version. However only the tests for the current version
 	// can run, so skip the others.
 	const run = selector.test(process.versions.node);
