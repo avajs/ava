@@ -1,0 +1,9 @@
+{
+	"type": "module",
+	"ava": {
+		"files": [
+			"test.js"
+		],
+		"seed": "42"
+	}
+}

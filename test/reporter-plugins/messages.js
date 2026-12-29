@@ -8,8 +8,9 @@ import {runEnd, runEvent, runPlan} from '../../lib/plugin-support/run-messages.j
 test('run plans share title-shortening rules, without prefixing a single file', t => {
 	const base = process.cwd() + path.sep;
 	const file = path.join(base, 'nested', '__tests__', 'test-example.test.js');
-	t.deepEqual(runPlan({files: [file]}, ['js']), {titlePrefixes: new Map()});
+	t.deepEqual(runPlan({files: [file]}, ['js']), {randomizationSeed: null, titlePrefixes: new Map()});
 	t.deepEqual(runPlan({files: [file, 'other'], filePathPrefix: base}, ['js']).titlePrefixes.get(file), ['nested', 'example']);
+	t.is(runPlan({files: [file], randomizationSeed: '42'}, ['js']).randomizationSeed, '42');
 });
 
 test('adapter excludes internal messages and selects only protocol fields', t => {

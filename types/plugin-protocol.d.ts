@@ -229,6 +229,11 @@ export namespace Plugin {
 	*/
 	export type RunPlan = {
 		/**
+		Seed used to randomize test order, or `null` when randomization is disabled.
+		*/
+		// FIXME: Make this property optional and use undefined rather than null when randomization is disabled.
+		readonly randomizationSeed: string | null;
+		/**
 		Display prefixes for test titles, keyed by the absolute path of the test file (as found in `testFile` on events).
 		Empty when titles shouldn't be prefixed, which is the case when only one file is run. The prefix is the path
 		leading to the test file, shortened for display: the common directory prefix, `__tests__` directories,
