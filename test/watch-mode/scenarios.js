@@ -1,3 +1,5 @@
+import {setTimeout as delay} from 'node:timers/promises';
+
 import {serial, withFixture} from './helpers/watch.js';
 
 serial('waits for changes', withFixture('basic'), async (t, fixture) => {
@@ -8,6 +10,34 @@ serial('waits for changes', withFixture('basic'), async (t, fixture) => {
 		},
 	});
 });
+
+serial('waits for the configured idle period after the last change', withFixture('basic'), async (t, fixture) => {
+	t.timeout(30_000);
+	await fixture.write('ava.config.js', 'export default {watchMode: {fsIdle: "3s"}};');
+
+	await fixture.watch({
+		async 1({stats}) {
+			await this.touch('source.js');
+			await delay(1000);
+			const lastChange = performance.now();
+			await this.touch('test.js');
+			return {lastChange, passed: stats.passed};
+		},
+		async 2({stats}, {lastChange, passed}) {
+			t.deepEqual(stats.passed, passed);
+			t.true(performance.now() - lastChange >= 3000);
+			this.done();
+		},
+	});
+});
+
+for (const fsIdle of ['invalid', '0ms', 500]) {
+	serial(`rejects watchMode.fsIdle set to ${JSON.stringify(fsIdle)}`, withFixture('basic'), async (t, fixture) => {
+		await fixture.write('ava.config.js', `export default {watchMode: {fsIdle: ${JSON.stringify(fsIdle)}}};`);
+		const error = await t.throwsAsync(fixture.run().next());
+		t.regex(error.stderr, /watchMode\.fsIdle/);
+	});
+}
 
 serial('watcher can be configured to ignore files', withFixture('basic'), async (t, fixture) => {
 	await fixture.watch({
