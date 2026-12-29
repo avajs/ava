@@ -40,6 +40,7 @@ export type StateChangeEvent = {
 	type: 'stats';
 	stats: {
 		byFile: Map<string, {
+			checkSkipsViolations: number;
 			declaredTests: number;
 			failedHooks: number;
 			failedTests: number;
@@ -54,6 +55,7 @@ export type StateChangeEvent = {
 			uncaughtExceptions: number;
 			unhandledRejections: number;
 		}>;
+		checkSkipsViolations: number;
 		declaredTests: number;
 		failedHooks: number;
 		failedTests: number;
@@ -82,6 +84,11 @@ export type StateChangeEvent = {
 	title: string;
 	knownFailing: boolean;
 	todo: boolean;
+	testFile: string;
+} | {
+	type: 'check-skips-violation';
+	title: string;
+	kind: 'assertion-skip' | 'only' | 'skip';
 	testFile: string;
 } | {
 	type: 'selected-test';
