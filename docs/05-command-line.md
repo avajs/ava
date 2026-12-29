@@ -29,6 +29,8 @@ Options:
                            from, instead of using package.json or ava.config.*
                            files
       --help               Show help                                   [boolean]
+      --check-skips        Fail if tests or assertions are skipped, or if tests
+                           are run exclusively with .only()            [boolean]
   -c, --concurrency        Max number of test files running at the same time
                            (default: CPU cores)                         [number]
       --fail-fast          Stop after first test failure               [boolean]
@@ -207,6 +209,10 @@ npx ava test.js:3 test2.js:4,7-9
 ```
 
 When running a file with and without line numbers, line numbers take precedence.
+
+## Failing when tests are skipped
+
+Use `--check-skips` to fail the run when tests use `.only()` or `.skip()`, or when assertions are skipped. This helps catch checks that were skipped or made exclusive while debugging and then forgotten. The guard is enabled by default when AVA detects it is running in CI. Use `--no-check-skips`, or set `checkSkips` to `false` in the configuration, to allow skipped or exclusive tests in CI. Set `checkSkips` to `true` in the configuration to enable the guard outside of CI as well.
 
 ## Resetting AVA's cache
 
