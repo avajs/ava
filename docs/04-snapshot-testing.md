@@ -42,3 +42,17 @@ You can specify a fixed location for storing the snapshot files in AVA's [`packa
 The snapshot files will be saved in a directory structure that mirrors that of your test files.
 
 If you are running AVA against precompiled test files, AVA will try and use source maps to determine the location of the original files. Snapshots will be stored next to these files, following the same rules as if AVA had executed the original files directly. This is great if you're writing your tests in TypeScript (see our [TypeScript recipe](./recipes/typescript.md)).
+
+In `ava.config.js` you can also choose a directory for each test file. This example stores snapshots alongside the tests, even in a `test` folder.
+
+```js
+export default {
+	snapshotDir(testFile) {
+		return new URL('.', testFile);
+	}
+};
+```
+
+AVA calls the function in the main process before starting the workers. It passes the test file's URL as a string, like `import.meta.url`. For precompiled tests this is the URL of the compiled file.
+
+Return a `file:` URL object for the directory where AVA should write the snapshot and report. AVA writes both files directly into this directory. Choose separate directories for test files with the same name.

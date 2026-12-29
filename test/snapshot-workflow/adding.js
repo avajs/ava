@@ -26,6 +26,30 @@ test.serial('First run generates a .snap and a .md', async t => {
 	});
 });
 
+test.serial('snapshotDir can select a directory per test file', async t => {
+	await withTemporaryFixture(resolveFixtureDirectory('first-run'), async cwd => {
+		await fs.mkdir(path.join(cwd, 'test'));
+		await fs.copyFile(path.join(cwd, 'test.js'), path.join(cwd, 'test', 'other.js'));
+		await fs.writeFile(path.join(cwd, 'ava.config.mjs'), 'export default {snapshotDir: file => new URL("./custom/", file)};');
+
+		await fixture([], {cwd, env: {AVA_FORCE_CI: 'not-ci'}});
+
+		await t.notThrowsAsync(fs.access(path.join(cwd, 'custom', 'test.js.snap')));
+		await t.notThrowsAsync(fs.access(path.join(cwd, 'custom', 'test.js.md')));
+		await t.notThrowsAsync(fs.access(path.join(cwd, 'test', 'custom', 'other.js.snap')));
+		await t.notThrowsAsync(fs.access(path.join(cwd, 'test', 'custom', 'other.js.md')));
+	});
+});
+
+test.serial('snapshotDir must return a file URL', async t => {
+	await withTemporaryFixture(resolveFixtureDirectory('first-run'), async cwd => {
+		await fs.writeFile(path.join(cwd, 'ava.config.mjs'), 'export default {snapshotDir: () => new URL("https://example.com/")};');
+
+		const error = await t.throwsAsync(fixture([], {cwd}));
+		t.regex(error.stderr, /snapshotDir.*must return a file URL/);
+	});
+});
+
 test.serial(
 	'Adding more snapshots to a test adds them to the .snap and .md',
 	beforeAndAfter,
