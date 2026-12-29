@@ -91,6 +91,10 @@ export type StateChangeEvent = {
 	todo: boolean;
 	testFile: string;
 } | {
+	type: 'runnable-started' | 'runnable-finished';
+	testFile: string;
+	context: {type: 'test'; title: string} | {type: 'hook'; title: string; id: number};
+} | {
 	type: 'test-register-log-reference';
 	title: string;
 	logs: string[];
@@ -106,6 +110,7 @@ export type StateChangeEvent = {
 	type: 'test-failed';
 	title: string;
 	err: SerializedError;
+	declarationSource?: ErrorSource;
 	duration: number;
 	knownFailing: boolean;
 	logs: string[];
@@ -143,6 +148,8 @@ export type StateChangeEvent = {
 	type: 'timeout';
 	period: number;
 	pendingTests: Map<string, Set<string>>;
+	runningTests: Map<string, Set<string>>;
+	runningHooks: Map<string, Map<number, string>>;
 }
 | {
 	type: 'end';

@@ -48,3 +48,27 @@ test('parallelRuns is copied, not shared', async t => {
 	t.same(snapshots[0].parallelRuns, {currentFileCount: 1, currentIndex: 0, totalRuns: 2});
 	t.not(snapshots[0].parallelRuns, runStatus.stats.parallelRuns);
 });
+
+test('tracks started tests and independently finished hooks at timeout', async t => {
+	const status = new RunStatus(1, null, {});
+	status.observeWorker({onStateChange() {}}, 'test.js', {});
+	const events = [];
+	status.on('stateChange', ({data}) => {
+		events.push(data);
+	});
+	for (const title of ['running', 'queued']) {
+		status.emitStateChange({type: 'selected-test', testFile: 'test.js', title});
+	}
+
+	const start = context => status.emitStateChange({type: 'runnable-started', testFile: 'test.js', context});
+	start({type: 'test', title: 'running'});
+	start({type: 'hook', id: 1, title: 'same hook'});
+	start({type: 'hook', id: 2, title: 'same hook'});
+	status.emitStateChange({type: 'runnable-finished', testFile: 'test.js', context: {type: 'hook', id: 1, title: 'same hook'}});
+	status.emitStateChange({type: 'timeout', period: 1});
+	await delay(10);
+	const timeout = events.find(event => event.type === 'timeout');
+	t.same([...timeout.pendingTests.get('test.js')], ['running', 'queued']);
+	t.same([...timeout.runningTests.get('test.js')], ['running']);
+	t.same([...timeout.runningHooks.get('test.js')], [[2, 'same hook']]);
+});
