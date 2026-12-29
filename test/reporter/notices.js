@@ -154,3 +154,36 @@ test('groups consecutive notices and starts a new section after other output', t
 	reporter.writeNotice({...notice, id: 'three', message: 'Third'});
 	t.is(output, `Notices\n${figures.info} First\n${figures.info} Second\nOther output\n\nNotices\n${figures.info} Third\n`);
 });
+
+test('repeats current notices after each summary without marking them viewed', t => {
+	const stream = new PassThrough();
+	let output = '';
+	stream.on('data', chunk => {
+		output += chunk;
+	});
+	const notices = new Notices();
+	const reporter = new Reporter({
+		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream, notices,
+	});
+	reporter.renderRunSummary = () => reporter.writeLine('Summary');
+	notices.publish({
+		id: 'startup', source: 'ava', level: 'info', message: 'Startup',
+	});
+	notices.startRun(1);
+	notices.publish({
+		id: 'run', source: 'sample', level: 'warning', message: 'First', scope: {type: 'run', runId: 1},
+	});
+	notices.publish({
+		id: 'run', source: 'sample', level: 'warning', message: 'Updated', scope: {type: 'run', runId: 1},
+	});
+	reporter.endRun();
+	t.true(output.includes(`Summary\n\nNotices\n${figures.info} Startup\n${figures.warning} sample: Updated\n`));
+	t.false(output.includes('First'));
+	t.is(notices.unreadCount, 2);
+	output = '';
+	notices.startRun(2);
+	reporter.endRun();
+	t.true(output.includes(`${figures.info} Startup`));
+	t.false(output.includes('Updated'));
+	t.is(notices.unreadCount, 1);
+});

@@ -37,6 +37,11 @@ File: b.js
 Summary
 ✦ 2 passed · 3 failed
 
+Failed tests
+a.js › first
+a.js › third
+b.js › second
+
 ```
 
 ## verbose output groups file results, including skips and todos
@@ -63,6 +68,9 @@ File: b.js
 ─
 Summary
 ✦ 2 passed · 1 failed · 1 skipped · 1 todo
+
+Failed tests
+a.js › broken
 
 ```
 
@@ -133,7 +141,12 @@ Summary
 1 snapshot removed
 1 unhandled rejection
 1 uncaught exception
-1 test remained pending after a timeout
+
+Failed tests
+a.js › first
+
+Other failures
+a.js › ✗ [postcondition failure after a test] after each
 
 ```
 
@@ -153,6 +166,9 @@ Summary
 ─
 Summary
 ✦ 1 error
+
+Other failures
+d.js › ✗ d.js exited due to SIGTERM
 
 ```
 
@@ -232,6 +248,16 @@ Summary
 1 unhandled rejection
 1 uncaught exception
 
+Other failures
+a.js › ✗ Internal error when running a.js
+a.js › ⚠ Could not parse a.js for line number selection
+a.js › ✗ Error in shared worker
+a.js › ✗ Uncaught exception in a.js
+a.js › ✗ Exiting due to process.exit() when running a.js
+a.js › ✗ a.js exited with a non-zero exit code: 2
+b.js › ✗ Unhandled rejection in b.js
+b.js › ✗ No tests found in b.js, make sure to import "ava" at the top of your test file
+
 ```
 
 > worker output
@@ -250,17 +276,16 @@ stdoutstderr
 
 ✘ Timed out while running tests
 
-1 tests were pending in a.js
-
+Running in a.js:
 ◌ a › slow
 ℹ still running
+◌ hook: a › before hook
 
-Failed to exit when running b.js
+No tests or hooks were running in b.js
 
 ─
 Summary
 ✦ No results
-1 test remained pending after a timeout
 
 ```
 

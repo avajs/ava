@@ -79,7 +79,7 @@ test('toggle target', async t => {
 	await waitFor('● watch');
 	await delay(50);
 	await fs.writeFile(file, `${source}\n// while the manual run is active\n`);
-	await waitForRun(2);
+	await waitForRun(3);
 	output = '';
 	child.stdin.write('oo');
 	await waitFor('◌ toggle target');

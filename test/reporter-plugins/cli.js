@@ -6,7 +6,6 @@ import {pathToFileURL} from 'node:url';
 import test from '@ava/test';
 import {temporaryDirectoryTask} from 'tempy';
 
-import {available as watchAvailable} from '../../lib/watcher.js';
 import {fixture, resolveFixtureDirectory, spawnFixture} from '../helpers/exec.js';
 
 const cwd = resolveFixtureDirectory();
@@ -108,18 +107,29 @@ test('closes the plugin host if setup fails before the run starts', async t => {
 	});
 });
 
-for (const watch of [false, true]) {
-	const runTest = watch && !watchAvailable(cwd) ? test.skip : test;
-	runTest(`a plugin crash without a stdout claim aborts the CLI ${watch ? 'watch' : 'run'}`, async t => {
-		t.timeout(90_000);
-		const args = ['--tap', '--timeout=2m', 'pending.js', ...(watch ? ['--watch'] : [])];
-		const {exitCode, stderr, timedOut} = await run(args, 'no-stdout', {timeout: subprocessTimeout});
-		t.false(timedOut);
-		t.is(exitCode, 1);
-		t.regex(stderr, /Plugin tap: observation failed/);
-		t.false(stderr.includes('flush timed out'));
+test('a plugin crash without a stdout claim aborts the CLI run', async t => {
+	t.timeout(90_000);
+	const {exitCode, stderr, timedOut} = await run(['--tap', '--timeout=2m', 'pending.js'], 'no-stdout', {timeout: subprocessTimeout});
+	t.false(timedOut);
+	t.is(exitCode, 1);
+	t.regex(stderr, /Plugin tap: observation failed/);
+	t.false(stderr.includes('flush timed out'));
+});
+
+test('watch rejects active plugins even without a stdout claim', async t => {
+	const {exitCode, stderr, timedOut} = await run(['--tap', '--watch', 'pending.js'], 'no-stdout', {
+		timeout: 5000,
+		env: {
+			AVA_FORCE_CI: 'not-ci',
+			AVA_SIMULATE_TTY: 'all',
+			FORCE_COLOR: '0',
+			PLUGIN_TEST_SCENARIO: 'no-stdout',
+		},
 	});
-}
+	t.false(timedOut);
+	t.is(exitCode, 1);
+	t.regex(stderr, /Watch mode is unavailable when plugins are enabled/);
+});
 
 test('undeclared namespaced flags load the plugin then fail parsing', async t => {
 	const {exitCode, stdout, stderr} = await run(['--tap-extra=value', '--tap-unknown'], 'normal');

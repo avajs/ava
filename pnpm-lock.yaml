@@ -302,6 +302,9 @@ importers:
       supertap:
         specifier: ^3.0.1
         version: 3.0.1
+      supports-hyperlinks:
+        specifier: ^4.6.0
+        version: 4.6.0
       temp-dir:
         specifier: ^3.0.0
         version: 3.0.0

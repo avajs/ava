@@ -1,17 +1,18 @@
 import {platform} from 'node:process';
+import {stripVTControlCharacters} from 'node:util';
 
 import {test, withFixture} from './helpers/watch.js';
 
-test('prints results and instructions', withFixture('basic'), async (t, fixture) => {
+test('prints results and interactive controls', withFixture('basic'), async (t, fixture) => {
 	await fixture.watch({
 		async else({process}) {
-			process.nodeChildProcess.send('abort-watcher');
+			process.stdin.write('q');
 			const {stdout} = await process;
-			t.regex(stdout, /PASS \d+ passed/);
-			t.regex(stdout, /Type `g` followed by enter to filter test files by a glob pattern/);
-			t.regex(stdout, /Type `m` followed by enter to filter tests by their title/);
-			t.regex(stdout, /Type `r` followed by enter to rerun tests/);
-			t.regex(stdout, /Type `u` followed by enter to update snapshots/);
+			const text = stripVTControlCharacters(stdout);
+			t.regex(text, /AVA Results/);
+			t.regex(text, /\d+ passed/);
+			t.regex(text, /r rerun/);
+			t.notRegex(text, /Type `g` followed by enter/);
 			this.done();
 		},
 	});
@@ -25,7 +26,7 @@ test('ctrl+c interrupts', withFixture('basic'), async (t, fixture) => {
 			process.nodeChildProcess.kill('SIGINT');
 			const {stdout} = await t.throwsAsync(process);
 			const result = await t.try(tt => {
-				tt.regex(stdout, /Exiting due to SIGINT/);
+				tt.regex(stdout, /Resume with:/);
 			});
 			if (platform === 'win32' && !result.passed) {
 				result.discard();
@@ -40,13 +41,13 @@ test('ctrl+c interrupts', withFixture('basic'), async (t, fixture) => {
 test('can rerun tests', withFixture('basic'), async (t, fixture) => {
 	await fixture.watch({
 		async 1(result) {
-			result.process.stdin.write('r\n');
+			result.process.stdin.write('r');
 			const {selectedTestCount, passed} = result.stats;
 			return {selectedTestCount, passed};
 		},
 
 		async 2(result, statsSubset) {
-			result.process.stdin.write('R\n'); // Case-insensitive
+			result.process.stdin.write('r');
 			t.like(result.stats, statsSubset);
 			return statsSubset;
 		},
@@ -61,13 +62,13 @@ test('can rerun tests', withFixture('basic'), async (t, fixture) => {
 test('can update snapshots', withFixture('basic'), async (t, fixture) => {
 	await fixture.watch({
 		async 1({process}) {
-			process.stdin.write('u\n');
+			process.stdin.write('uy');
 			const {mtimeMs} = await this.stat('test.js.snap');
 			return mtimeMs;
 		},
 
 		async 2({process}, previousMtimeMs) {
-			process.stdin.write('U\n'); // Case-insensitive
+			process.stdin.write('u\r');
 			const {mtimeMs} = await this.stat('test.js.snap');
 			t.true(mtimeMs > previousMtimeMs);
 			return mtimeMs;

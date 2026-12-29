@@ -1,7 +1,9 @@
+import process from 'node:process';
 import {Writable} from 'node:stream';
 import {stripVTControlCharacters} from 'node:util';
 
 import test from '@ava/test';
+import figures from 'figures';
 import sinon from 'sinon';
 
 import {chalk, set as setChalk} from '../../lib/chalk.js';
@@ -99,6 +101,24 @@ test('piped output uses searchable labels outside CI', t => {
 	t.true(output.output.includes('PASS 1 passed'));
 });
 
+test.serial('links file headings and the failure index on a terminal', t => {
+	const previous = process.env.FORCE_HYPERLINK;
+	process.env.FORCE_HYPERLINK = '1';
+	t.teardown(() => {
+		if (previous === undefined) {
+			delete process.env.FORCE_HYPERLINK;
+		} else {
+			process.env.FORCE_HYPERLINK = previous;
+		}
+	});
+	const {output, reporter} = setup({tty: true});
+	reporter.consumeStateChange(failed('/project/a.js', 'failing'));
+	reporter.endRun();
+	t.true(output.output.split('\u{1B}]8;;file:///project/a.js').length >= 3);
+	t.true(stripVTControlCharacters(output.output).includes('File: a.js'));
+	t.true(stripVTControlCharacters(output.output).includes('a.js › failing'));
+});
+
 const passed = (testFile, title, logs = []) => ({
 	type: 'test-passed', testFile, title, logs, duration: 0,
 });
@@ -125,6 +145,56 @@ test('minimal output retains logs and groups failure details by file', t => {
 	t.truthy(details.indexOf('first error') < details.indexOf('third error'));
 	t.truthy(details.indexOf('third error') < details.indexOf('second error'));
 	t.false(output.output.includes('\u{1B}'));
+});
+
+test('ends with a compact failure index grouped by file', t => {
+	const {output, reporter} = setup();
+	reporter.consumeStateChange(failed('/project/a.js', 'first'));
+	reporter.consumeStateChange(failed('/project/b.js', 'second'));
+	reporter.consumeStateChange(failed('/project/a.js', 'third'));
+	reporter.consumeStateChange({
+		type: 'worker-failed', testFile: '/project/b.js', nonZeroExitCode: 1,
+	});
+	reporter.endRun();
+	const index = stripVTControlCharacters(output.output).split('\nFailed tests\n', 2)[1];
+	t.truthy(index);
+	t.true(index.includes(`a.js ${figures.pointerSmall} first\na.js ${figures.pointerSmall} third\nb.js ${figures.pointerSmall} second`));
+	t.true(index.includes(`Other failures\nb.js ${figures.pointerSmall} FAIL b.js exited with a non-zero exit code: 1`));
+	t.false(index.includes('first error'));
+});
+
+test('indexes loading failures even when no titles match', t => {
+	const {output, reporter} = setup();
+	reporter.matching = true;
+	reporter.stats.selectedTests = 0;
+	reporter.consumeStateChange({type: 'worker-failed', testFile: '/project/a.js', nonZeroExitCode: 1});
+	reporter.endRun();
+	t.true(output.output.includes('Couldn’t find any matching tests'));
+	t.true(output.output.includes(`Other failures\na.js ${figures.pointerSmall} FAIL a.js exited with a non-zero exit code: 1`));
+});
+
+test('marks stale failures and unexpected passes in the compact index', t => {
+	const {output, reporter} = setup();
+	reporter.consumeStateChange({...failed('/project/nested/a.test.js', 'unexpected'), knownFailing: true});
+	const file = reporter.results.files.get('/project/nested/a.test.js');
+	file.stale = true;
+	reporter.endRun();
+	t.true(output.output.includes(`Failed tests\nnested/a.test.js ${figures.pointerSmall} unexpected [unexpected pass] (stale)`));
+});
+
+test('verbose output groups successful hooks with their file without duplicating logs', t => {
+	const {output, reporter} = setup({verbose: true});
+	reporter.consumeStateChange({
+		type: 'hook-finished', testFile: '/project/a.js', title: 'before', outputId: 1, logs: [],
+	});
+	reporter.consumeStateChange({
+		type: 'hook-finished', testFile: '/project/a.js', title: 'after', outputId: 2, logs: ['hook log'],
+	});
+	reporter.consumeStateChange(passed('/project/a.js', 'test'));
+	reporter.endRun();
+	const text = stripVTControlCharacters(output.output);
+	t.true(text.includes('File: a.js\nPASS before\nPASS after\n│\n│ Logs'));
+	t.is((text.match(/hook log/g) ?? []).length, 1);
 });
 
 test('formats interactive result details without writing to the reporter stream', t => {
@@ -178,7 +248,6 @@ test.serial('terminal progress drains at a fixed pace and is removed without del
 	t.is(output.output, finished);
 	t.truthy(output.clears > 0);
 });
-
 test.serial('terminal progress keeps the latest result and clears the colored interactive hint on its own line', t => {
 	const clock = sinon.useFakeTimers();
 	t.teardown(() => clock.restore());
@@ -267,23 +336,4 @@ test.serial('interrupt reports pending logs and clears terminal progress', t => 
 	clock.tick(1000);
 	t.is(output.output, finished);
 	t.truthy(output.clears > 0);
-});
-
-test('navigation searches, opens details and visits retained failures', t => {
-	const {output, reporter} = setup();
-	reporter.consumeStateChange(passed('/project/a.js', 'passing', ['message']));
-	reporter.consumeStateChange(failed('/project/b.js', 'broken'));
-	reporter.endRun();
-	reporter.results.startRun({retain: true});
-	reporter.results.observe(passed('/project/a.js', 'passing', ['new message']));
-	reporter.navigation.handle('p');
-	t.true(output.output.includes('b.js [stale]'));
-	reporter.navigation.handle('/passing');
-	reporter.navigation.handle('v 1');
-	t.true(output.output.includes('new message'));
-	reporter.navigation.handle('/broken');
-	reporter.navigation.handle('n');
-	t.true(output.output.includes('broken error'));
-	reporter.navigation.handle('v 50');
-	t.true(output.output.includes('No result at that number'));
 });

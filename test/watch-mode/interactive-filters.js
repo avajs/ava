@@ -8,8 +8,7 @@ test('can filter test files by glob pattern', withFixture('filter-files'), async
 			t.is(stats.passed.length, 6);
 
 			// Set a file filter to only run test1.test.js
-			process.stdin.write('g\n');
-			process.stdin.write('**/test1.*\n');
+			process.stdin.write('p\u{15}**/test1.*\r');
 		},
 
 		async 2({stats}) {
@@ -39,10 +38,12 @@ test('can filter test files by glob pattern and have no tests run', withFixture(
 			t.is(stats.passed.length, 6);
 
 			// Set a file filter that doesn't match any files
-			process.stdin.write('g\n');
-			process.stdin.write('kangarookanbankentuckykendoll\n');
+			process.stdin.write('p\u{15}kangarookanbankentuckykendoll\r');
+		},
 
-			process.nodeChildProcess.send('abort-watcher');
+		async 2({process, stats}) {
+			t.is(stats.selectedTestCount, 0);
+			process.stdin.write('q');
 			const {stdout} = await process;
 			t.regex(stdout, /2 test files were found, but did not match the filters/);
 			t.regex(stdout, /\* kangarookanbankentuckykendoll/);
@@ -60,14 +61,13 @@ test('when filtering by glob pattern, run all tests with \'a', withFixture('filt
 			t.is(stats.passed.length, 6);
 
 			// Set a file filter to only run test1.test.js
-			process.stdin.write('g\n');
-			process.stdin.write('**/test1.*\n');
+			process.stdin.write('p\u{15}**/test1.*\r');
 		},
 
 		async 2({process, stats}) {
 			t.is(stats.selectedTestCount, 4);
 
-			process.stdin.write('a\n');
+			process.stdin.write('a');
 		},
 		async 3({stats}) {
 			t.is(stats.selectedTestCount, 8);
@@ -86,8 +86,7 @@ test('can filter tests by title', withFixture('filter-files'), async (t, fixture
 			t.is(stats.passed.length, 6);
 
 			// Set a title filter to only run bob from test1.test.js
-			process.stdin.write('m\n');
-			process.stdin.write('bob\n');
+			process.stdin.write('t\u{15}bob\r');
 		},
 
 		async 2({stats}) {
@@ -111,15 +110,14 @@ test('can filter tests title and have no tests run', withFixture('filter-files')
 			t.is(stats.passed.length, 6);
 
 			// Set a title filter that doesn't match any tests
-			process.stdin.write('m\n');
-			process.stdin.write('sirnotappearinginthisfilm\n');
+			process.stdin.write('t\u{15}sirnotappearinginthisfilm\r');
 		},
 
 		async 2({process, stats}) {
 			// No tests should run
 			t.is(stats.selectedTestCount, 0);
 
-			process.nodeChildProcess.send('abort-watcher');
+			process.stdin.write('q');
 			const {stdout} = await process;
 			t.regex(stdout, /Couldn’t find any matching tests/);
 
@@ -136,14 +134,13 @@ test('when filtering by title, run all tests with \'a', withFixture('filter-file
 			t.is(stats.passed.length, 6);
 
 			// Set a file filter to only run bob from test1.test.js
-			process.stdin.write('m\n');
-			process.stdin.write('bob\n');
+			process.stdin.write('t\u{15}bob\r');
 		},
 
 		async 2({process, stats}) {
 			t.is(stats.selectedTestCount, 1);
 
-			process.stdin.write('a\n');
+			process.stdin.write('a');
 		},
 		async 3({stats}) {
 			t.is(stats.selectedTestCount, 8);

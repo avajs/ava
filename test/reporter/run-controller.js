@@ -5,17 +5,20 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import {PassThrough} from 'node:stream';
+import {pathToFileURL} from 'node:url';
 import {stripVTControlCharacters} from 'node:util';
 
 import test from '@ava/test';
 import sinon from 'sinon';
 
+import {chalk, set as setChalk} from '../../lib/chalk.js';
+import Reporter from '../../lib/reporter/reporter.js';
 import ResultModel from '../../lib/reporter/result-model.js';
 import RunController from '../../lib/reporter/run-controller.js';
 
 function setup() {
 	const reporter = {
-		results: new ResultModel(), navigation: {invalidate() {}}, reportStream: new PassThrough(),
+		results: new ResultModel(), reportStream: new PassThrough(),
 		relativeFile: file => file.slice('/project/'.length), formatResultDetails: () => '',
 	};
 	const stdin = new PassThrough();
@@ -29,6 +32,23 @@ function setup() {
 	});
 	return {controller, reporter, filter};
 }
+
+test('clearing results discards worker output awaiting terminal restoration', t => {
+	const {controller, reporter} = setup();
+	const stdStream = new PassThrough();
+	stdStream.isTTY = true;
+	let output = '';
+	stdStream.on('data', chunk => {
+		output += chunk;
+	});
+	reporter.stdStream = stdStream;
+	controller.screen.captureOutput();
+	t.teardown(() => controller.screen.restoreOutput());
+	reporter.stdStream.write('worker output');
+	controller.dispatch({type: 'clear'});
+	controller.screen.restoreOutput();
+	t.is(output, '');
+});
 
 test('run all and selection override filters only for that run', t => {
 	const {controller, filter} = setup();
@@ -56,6 +76,7 @@ test('resume command follows the project package manager and preserves filters',
 	t.teardown(() => fs.rmSync(directory, {recursive: true, force: true}));
 	const {controller} = setup();
 	controller.projectDir = directory;
+	controller.cwd = directory;
 	controller.watching = true;
 	controller.invocationOptions = ['--verbose', '--watch'];
 	controller.filter = [{pattern: 'test files/*.js'}];
@@ -104,6 +125,20 @@ test('resume command quotes only shell-sensitive arguments', t => {
 		'--match=',
 		'--match=!slow',
 	]);
+});
+
+test('resume command rebases filters and retains worker arguments and options', t => {
+	const {controller} = setup();
+	controller.cwd = '/project/subdir';
+	controller.invocationOptions = ['--verbose', '--no-worker-threads', '--config=some config.js'];
+	controller.filter = [{pattern: 'tests/*.js'}, {pattern: '!tests/slow*.js'}];
+	controller.workerArgv = ['two words', '', '--option', 'it\'s', '$HOME'];
+	t.is(controller.invocation(), [
+		'npx ava --verbose --no-worker-threads \'--config=some config.js\'',
+		'\'../tests/*.js\' \'!../tests/slow*.js\'',
+		'--match=alpha',
+		String.raw`-- 'two words' '' --option 'it'\''s' '$HOME'`,
+	].join(' '));
 });
 
 test('resume command handles missing, ambiguous, and invalid package configuration', t => {
@@ -181,6 +216,168 @@ test('requests a terminal clipboard copy of the debugger PID', t => {
 	t.false(controller.screen.debugClipboardRequested);
 });
 
+test.serial('copies complete selected results and all failures with a rerun invocation', t => {
+	const colorLevel = chalk.level;
+	setChalk({level: 1});
+	t.teardown(() => setChalk({level: colorLevel}));
+
+	const {controller, reporter} = setup();
+	const renderer = new Reporter({
+		extensions: ['js'], projectDir: '/project', reportStream: controller.stdout, stdStream: controller.stdout,
+	});
+	reporter.formatResultComponents = entry => renderer.formatResultComponents(entry);
+	controller.stdout.isTTY = true;
+	controller.invocationOptions = ['--interactive', '--watch', '--verbose', '--no-worker-threads'];
+	controller.workerArgv = ['two words', '--worker-option'];
+	controller.watching = true;
+	controller.running = true;
+	const first = {
+		type: 'test-failed', testFile: '/project/one.js', title: 'first', logs: ['useful log\u{1B}[2J'],
+		output: [{label: 'worker', chunk: Buffer.from('worker output')}],
+		err: {
+			type: 'ava', assertion: 't.deepEqual()', message: 'Values differ',
+			formattedDetails: [{label: 'Difference (- actual, + expected):', formatted: '- one\n+ two'}],
+			source: {
+				file: new URL('fixtures/source.js', import.meta.url).href, line: 2, isWithinProject: true, isDependency: false,
+			},
+			stack: `Error\n    at ${pathToFileURL(path.resolve('failing.test.js')).href}:4:4`,
+		},
+	};
+	const second = {
+		type: 'hook-failed', testFile: '/project/two.js', title: 'setup', stale: true,
+	};
+	const passed = {type: 'test-passed', testFile: '/project/one.js', title: 'passed'};
+	const unexpected = {
+		type: 'test-failed', testFile: '/project/one.js', title: 'unexpected pass', knownFailing: true,
+	};
+	reporter.results.files.set('/project/one.js', {entries: [first, passed, unexpected]});
+	reporter.results.files.set('/project/two.js', {entries: [second]});
+	const chunks = [];
+	controller.stdout.on('data', chunk => {
+		chunks.push(chunk.toString());
+	});
+	const copied = () => {
+		const encoded = chunks.join('').slice('\u{1B}]52;c;'.length, -1);
+		return Buffer.from(encoded, 'base64').toString();
+	};
+
+	controller.dispatch({type: 'copy-selection', file: '/project/one.js', entry: first});
+	t.true(copied().startsWith('# AVA failed test\n'));
+	t.is(stripVTControlCharacters(controller.screen.message), 'Clipboard copy requested. Use Y to copy all failures at once.');
+	t.true(controller.screen.message.includes(chalk.cyan.bold('Y')));
+	t.true(copied().includes('Base path: `/project`. Relative file paths below are relative to this directory.'));
+	t.false(copied().includes('## Rerun these files'));
+	t.true(copied().includes('## `one.js`\n\n### first\n\n**Result:** test failed\n\n#### Logs\n\n```text\n'));
+	t.false(copied().includes('│'));
+	t.true(copied().includes('useful log'));
+	t.true(copied().includes('#### Output: worker\n\n```text\nworker output\n```'));
+	t.true(copied().includes('#### Assertion failed: `t.deepEqual()`'));
+	t.true(copied().includes('#### Difference\n\n(- actual, + expected)\n\n```diff\n- one\n+ two\n```'));
+	t.true(copied().includes('#### Source\n\n```text\n'));
+	const stackPath = path.relative(controller.projectDir, path.resolve('failing.test.js'));
+	t.true(copied().includes(`#### Stack\n\n\`\`\`text\n${stackPath}:4:4\n\`\`\``));
+	t.false(copied().includes('›'));
+	t.false(copied().includes('file://failing.test.js'));
+	t.false(copied().includes('\u{1B}'));
+	t.false(copied().includes('passed'));
+	t.true(copied().includes('npx ava --verbose --no-worker-threads one.js -- \'two words\' --worker-option'));
+	t.false(copied().includes('--interactive'));
+	t.false(copied().includes('--watch'));
+	t.false(copied().includes('--match'));
+	t.is(controller.pending, undefined);
+	chunks.length = 0;
+	controller.dispatch({type: 'copy-failures'});
+	t.true(copied().startsWith('# AVA failed tests\n'));
+	t.true(copied().includes('## `two.js`\n\n### setup [stale]'));
+	t.true(copied().includes('**Result:** hook failed'));
+	t.true(copied().includes('**Result:** test failed (unexpected pass)'));
+	t.true(copied().includes('one.js two.js --'));
+	t.false(copied().includes('passed'));
+	t.is(controller.screen.message, 'Clipboard copy requested (terminal support required)');
+	chunks.length = 0;
+	controller.dispatch({type: 'copy-selection', file: '/project/one.js'});
+	t.true(copied().startsWith('# AVA test results\n'));
+	t.true(copied().includes('### passed\n\n**Result:** test passed'));
+	t.is(copied().split('## `one.js`').length - 1, 1);
+	chunks.length = 0;
+	controller.cwd = '/project/subdir';
+	controller.dispatch({type: 'copy-selection', file: '/project/one.js', entry: passed});
+	t.true(copied().startsWith('# AVA passed test\n'));
+	t.true(copied().includes('Run this command from `/project/subdir` to rerun the test files below:'));
+	t.true(copied().includes('--no-worker-threads ../one.js --'));
+});
+
+test('copied native stacks use the stated project base even without an excerpt', t => {
+	const {controller, reporter} = setup();
+	const projectDir = process.cwd();
+	controller.projectDir = projectDir;
+	controller.cwd = projectDir;
+	controller.stdout.isTTY = true;
+	const renderer = new Reporter({
+		extensions: ['js'], projectDir, reportStream: controller.stdout, stdStream: controller.stdout,
+	});
+	reporter.relativeFile = file => path.relative(projectDir, file);
+	reporter.formatResultComponents = entry => renderer.formatResultComponents(entry);
+	const file = path.join(projectDir, 'native-stack.js');
+	reporter.results.files.set(file, {
+		entries: [{
+			type: 'test-failed', testFile: file, title: 'native failure',
+			err: {
+				type: 'native', name: 'Error', originalError: {},
+				stack: `Error: native failure\n    at ${file}:4:4`,
+			},
+		}],
+	});
+	const chunks = [];
+	controller.stdout.on('data', chunk => {
+		chunks.push(chunk.toString());
+	});
+	controller.dispatch({type: 'copy-failures'});
+	const encoded = chunks.join('').slice('\u{1B}]52;c;'.length, -1);
+	const text = Buffer.from(encoded, 'base64').toString();
+	t.true(text.includes('at native-stack.js:4:4'));
+	t.false(text.includes(`at ${file}:4:4`));
+});
+
+test('Markdown copies contain backticks and embedded markup safely', t => {
+	const {controller, reporter} = setup();
+	controller.stdout.isTTY = true;
+	const entry = {type: 'test-failed', title: '`test`\n# heading'};
+	const file = '/project/`one`.js';
+	reporter.results.files.set(file, {entries: [entry]});
+	reporter.formatResultComponents = () => [
+		{heading: 'Logs *important*', text: '```\n# Not a heading\n````\n\u{1B}[31mcolored\u{1B}[0m'},
+		{heading: 'Assertion failed', assertion: '`assert`', text: 'message'},
+	];
+	controller.workerArgv = ['`````'];
+	const chunks = [];
+	controller.stdout.on('data', chunk => {
+		chunks.push(chunk.toString());
+	});
+	controller.dispatch({type: 'copy-failures'});
+	const encoded = chunks.join('').slice('\u{1B}]52;c;'.length, -1);
+	const text = Buffer.from(encoded, 'base64').toString();
+	t.true(text.includes('## `` `one`.js ``\n\n### \\`test\\` \\# heading'));
+	t.true(text.includes(String.raw`#### Logs \*important\*`));
+	t.true(text.includes('#### Assertion failed: `` `assert` ``'));
+	t.true(text.includes('`````text\n```\n# Not a heading\n````\ncolored\n`````'));
+	t.true(text.startsWith('# AVA failed tests\n\nBase path: `/project`.'));
+	t.true(text.includes('Run this command from the base directory to rerun the test files below:\n\n``````sh\n'));
+	t.true(text.indexOf('``````sh\n') < text.indexOf('## `` `one`.js ``'));
+	t.false(text.includes('\u{1B}'));
+});
+
+test('copying reports missing results or terminal support without queueing work', t => {
+	const {controller} = setup();
+	controller.dispatch({type: 'copy-failures'});
+	t.regex(controller.screen.message, /requires a terminal/);
+	controller.stdout.isTTY = true;
+	controller.dispatch({type: 'copy-failures'});
+	t.is(controller.screen.message, 'No failures to copy');
+	controller.dispatch({type: 'copy-selection'});
+	t.regex(controller.screen.message, /Select a test/);
+	t.is(controller.pending, undefined);
+});
 test('continues a debug run without claiming that a debugger attached', t => {
 	const {controller} = setup();
 	let continuations = 0;

@@ -36,7 +36,7 @@ export const withFixture = fixture => async (t, task) => {
 			await fs.cp(resolveFixtureDirectory(fixture), dir, {recursive: true, filter: src => !src.includes('/node_modules/')});
 
 			async function * run(args = [], options = {}) {
-				yield * exec(['--watch', ...args], {...options, cwd: dir, env: {AVA_FORCE_CI: 'not-ci', ...options.env}});
+				yield * exec(['--watch', ...args], {...options, cwd: dir, env: {AVA_FORCE_CI: 'not-ci', AVA_SIMULATE_TTY: 'all', ...options.env}});
 			}
 
 			async function mkdir(file, options = {}) {
@@ -123,10 +123,10 @@ export const withFixture = fixture => async (t, task) => {
 
 					t.teardown(async () => {
 						if (process?.nodeChildProcess.connected) {
-							process.nodeChildProcess.send('abort-watcher');
+							process.stdin.write('q');
 						}
 
-						// Sending the `abort-watcher` message should suffice, but on Linux
+						// Quitting interaction should suffice, but on Linux
 						// the recursive watch handle does not close properly. See
 						// <https://github.com/nodejs/node/issues/48437> but there seem to be
 						// other issues.

@@ -2,6 +2,7 @@ import {Buffer} from 'node:buffer';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {stripVTControlCharacters} from 'node:util';
 
@@ -9,6 +10,7 @@ import test from '@ava/test';
 import figures from 'figures';
 
 import {chalk, set as setChalk} from '../../lib/chalk.js';
+import {configureEditorUrl} from '../../lib/reporter/file-link.js';
 import Interactive from '../../lib/reporter/interactive.js';
 import Reporter from '../../lib/reporter/reporter.js';
 
@@ -264,7 +266,7 @@ test('reports worker errors and keeps worker output separate', t => {
 	status.emit({type: 'worker-failed', testFile: file('b.js'), nonZeroExitCode: 1});
 	status.emit({type: 'worker-stdout', chunk: Buffer.from('stdout')});
 	status.emit({type: 'worker-stderr', chunk: Buffer.from('stderr\n')});
-	t.is(std.text, '');
+	t.is(std.text, 'stdoutstderr\n');
 	reporter.endRun();
 	t.is(std.text, 'stdoutstderr\n');
 	snapshot(t, output, 'report');
@@ -273,12 +275,39 @@ test('reports worker errors and keeps worker output separate', t => {
 
 test('replays worker output to the current stream when the view changes', t => {
 	const {std, reporter, status} = setup();
+	std.isTTY = true;
 	status.emit({type: 'worker-stdout', chunk: Buffer.from('worker output\n')});
 	const current = new FakeStream();
 	reporter.stdStream = current;
 	reporter.endRun();
 	t.is(std.text, '');
 	t.is(current.text, 'worker output\n');
+});
+
+test('retains only the latest 64 KiB of terminal worker output', t => {
+	const {output, std, reporter, status} = setup();
+	std.isTTY = true;
+	status.emit({type: 'worker-stdout', chunk: Buffer.alloc((64 * 1024) + 20, 0x61)});
+	status.emit({type: 'worker-stderr', chunk: Buffer.from('stderr\n')});
+	t.is(std.text, '');
+	reporter.endRun();
+	t.is(std.text, 'a'.repeat((64 * 1024) - 7) + 'stderr\n');
+	t.true(output.text.includes('27 earlier worker-output bytes omitted'));
+	t.true(output.text.includes('createOutputStream(label)'));
+	t.true(output.text.includes('Redirect stderr'));
+	reporter.endRun();
+	t.is(std.text.length, 64 * 1024);
+});
+
+test('redirected worker output is written fully to stderr as it arrives', t => {
+	const {std, reporter, status} = setup();
+	const chunk = Buffer.alloc((64 * 1024) + 20, 0x61);
+	status.emit({type: 'worker-stdout', chunk});
+	t.is(std.text, chunk.toString());
+	status.emit({type: 'worker-stderr', chunk: Buffer.from('stderr\n')});
+	t.is(std.text, chunk.toString() + 'stderr\n');
+	reporter.endRun();
+	t.is(std.text, chunk.toString() + 'stderr\n');
 });
 
 test('reports pending tests and their logs on timeout and interruption', t => {
@@ -288,6 +317,8 @@ test('reports pending tests and their logs on timeout and interruption', t => {
 			type,
 			pendingTests: new Map([[file('a.js'), new Set(['slow'])], [file('b.js'), new Set()]]),
 			pendingTestsLogs: new Map([[file('a.js'), new Map([['slow', ['still running']]])]]),
+			runningTests: new Map([[file('a.js'), new Set(['slow'])], [file('b.js'), new Set()]]),
+			runningHooks: new Map([[file('a.js'), new Map([[1, 'before hook']])], [file('b.js'), new Map()]]),
 		});
 		reporter.endRun();
 		snapshot(t, output, type);
@@ -367,8 +398,8 @@ test('interactive views preserve logged hooks and file diagnostic messages', t =
 		reporter, stdin: {}, stdout: output, onAction() {},
 	});
 	const hookRow = screen.items().find(item => item.entry === hook);
-	t.is(stripVTControlCharacters(hookRow.text), '  ▶ before');
-	t.is(reporter.formatResultLines(hook)[0], 'before');
+	t.is(stripVTControlCharacters(hookRow.text), '  ▶ ✓ before');
+	t.is(reporter.formatResultLines(hook)[0], '✓ before');
 	t.true(reporter.formatResultLines(hook).join('\n').includes('setup'));
 	for (const [event, message] of events) {
 		t.true(stripVTControlCharacters(screen.items().find(item => item.entry === event).text).includes(message));
@@ -457,6 +488,60 @@ test('uncorks the output stream when rendering throws', t => {
 
 	t.throws(() => status.emit({type: 'missing-ava-import', testFile: file('a.js')}), {is: error});
 	t.is(output.corked, 0);
+});
+
+test.serial('excerpt lines link to their actual line in regular and interactive output', t => {
+	const previous = process.env.FORCE_HYPERLINK;
+	process.env.FORCE_HYPERLINK = '1';
+	configureEditorUrl('vscode://file{file}:{line}:{column}', message => t.fail(message));
+	t.teardown(() => {
+		configureEditorUrl(undefined);
+		if (previous === undefined) {
+			delete process.env.FORCE_HYPERLINK;
+		} else {
+			process.env.FORCE_HYPERLINK = previous;
+		}
+	});
+	const {reporter, output} = setup();
+	output.rows = 40;
+	const sourceUrl = new URL('fixtures/source.js', import.meta.url);
+	const sourceFile = fileURLToPath(sourceUrl);
+	const event = {
+		type: 'test-failed', testFile: sourceFile, title: 'excerpt links',
+		output: [{label: 'looks like source', chunk: Buffer.from(' 1: export const answer = 42;')}],
+		err: {
+			type: 'ava', message: 'failure', formattedDetails: [], stack: '',
+			source: {
+				file: sourceUrl.href, line: 2, isWithinProject: true, isDependency: false,
+			},
+		},
+	};
+	const target = line => `\u{1B}]8;;vscode://file${sourceUrl.pathname}:${line}:1\u{1B}\\`;
+	const regular = reporter.formatResultDetails(event);
+	t.true(regular.includes(target(1)));
+	t.true(regular.includes(target(2)));
+	t.true(regular.includes(target(3)));
+	reporter.linkStream = {isTTY: false};
+	const redirected = reporter.formatResultDetails(event);
+	t.is(stripVTControlCharacters(redirected).trimEnd(), stripVTControlCharacters(regular).trimEnd());
+	t.false(redirected.includes('\u{1B}]8;'));
+	reporter.linkStream = output;
+	reporter.results.files.set(sourceFile, {finished: true, entries: [event]});
+	const screen = new Interactive({
+		reporter, stdin: {}, stdout: output, onAction() {},
+	});
+	const lines = screen.outputLines().filter(line => line.entry === event).map(line => line.text);
+	t.is(lines.filter(line => line.includes(target(1))).length, 1);
+	t.is(lines.filter(line => line.includes(target(2))).length, 1);
+	t.is(lines.filter(line => line.includes(target(3))).length, 1);
+	screen.expanded.add(sourceFile);
+	screen.expanded.add(event);
+	screen.isOpen = true;
+	screen.render();
+	const tree = screen.screenLines.join('\n');
+	t.true(tree.includes(target(1)));
+	t.true(tree.includes(target(2)));
+	t.true(tree.includes(target(3)));
 });
 
 test('formats source excerpts and native error variants', t => {

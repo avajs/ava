@@ -1,8 +1,28 @@
-import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+import process from 'node:process';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 import test from '@ava/test';
 
 import beautifyStack from '../../lib/reporter/beautify-stack.js';
+
+test('shortens local file URLs to valid paths rather than URLs with relative hosts', t => {
+	const first = pathToFileURL(path.resolve('failing.test.js'));
+	const second = pathToFileURL(path.resolve('folder with spaces/file #1.js'));
+	const unsafe = pathToFileURL(path.resolve('file\u{1B}[2Jname.js'));
+	t.deepEqual(beautifyStack([
+		'Error: failure',
+		`    at ${first.href}:4:4`,
+		`    at user (${second.href}:8:2)`,
+		`    at ${unsafe.href}:10:3`,
+		'    at external (file:///other/example.js:1:2)',
+	].join('\n')), [
+		path.relative(process.cwd(), fileURLToPath(first)).replaceAll('\\', '/') + ':4:4',
+		`user (${path.relative(process.cwd(), fileURLToPath(second)).replaceAll('\\', '/')}:8:2)`,
+		'filename.js:10:3',
+		'external (file:///other/example.js:1:2)',
+	]);
+});
 
 test('filters AVA internals by their actual location', t => {
 	const root = new URL('../../', import.meta.url);

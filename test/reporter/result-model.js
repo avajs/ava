@@ -58,6 +58,28 @@ test('retains output through completion and keeps rerun hooks distinct', t => {
 	t.falsy(entries.at(-1).stale);
 });
 
+test('replaces successful hooks when their file is rerun', t => {
+	const model = new ResultModel({includeQuietHooks: true});
+	model.startRun({retain: false});
+	model.observe({
+		type: 'hook-finished', testFile: 'a', title: 'before', outputId: 0, logs: [],
+	});
+	model.observe({
+		type: 'hook-finished', testFile: 'a', title: 'not rerun', outputId: 1, logs: ['kept'],
+	});
+	for (let run = 0; run < 3; run++) {
+		model.startRun({retain: true});
+		model.observe({type: 'selected-test', testFile: 'a', title: 'test'});
+		model.observe({
+			type: 'hook-finished', testFile: 'a', title: 'before', outputId: 0, logs: [],
+		});
+	}
+
+	const hooks = model.files.get('a').entries.filter(entry => entry.type === 'hook-finished');
+	t.is(hooks.length, 2);
+	t.true(hooks.find(entry => entry.title === 'not rerun').stale);
+});
+
 test('records results and retains stale files across partial reruns', t => {
 	const model = new ResultModel();
 	model.startRun({retain: false});

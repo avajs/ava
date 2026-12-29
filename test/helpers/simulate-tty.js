@@ -34,7 +34,14 @@ const simulateTTY = (stream, colorDepth) => {
 // The execCli helper spawns tests in a child process. This means that stdout is
 // a pipe and not a TTY device. Setting isTTY to true more accurately reflects
 // typical testing conditions and tricks AVA into using its fake TTY logic.
-if (process.env.AVA_SIMULATE_TTY) {
+if (['all', 'input'].includes(process.env.AVA_SIMULATE_TTY)) {
+	process.stdin.isTTY = true;
+	process.stdin.setRawMode = value => {
+		process.stdin.isRaw = value;
+	};
+}
+
+if (process.env.AVA_SIMULATE_TTY && process.env.AVA_SIMULATE_TTY !== 'input') {
 	const colorDepth = process.env.AVA_TTY_COLOR_DEPTH
 		? Number(process.env.AVA_TTY_COLOR_DEPTH)
 		: undefined;

@@ -16,6 +16,8 @@ The TAP reporter and the legacy `ava debug --watch` combination are unavailable.
 
 ## Requirements
 
+Watch mode requires terminal stdin and stdout. Piped input and redirected stdout are unsupported; stderr can still be redirected to capture worker output. CI and active plugins are unsupported.
+
 AVA uses `fs.watch()`. Support for `recursive` mode is required. Note that this has only become available on Linux since Node.js 20. [Other caveats apply](https://nodejs.org/api/fs.html#caveats), for example this won't work well on network filesystems and Docker host mounts.
 
 ## Ignoring changes
@@ -44,15 +46,13 @@ npx ava --watch
 
 Move with the arrow keys, jump to the first or last item with Home / End, jump between tests with `{` / `}` or failures with `[` / `]`, and press Enter or Space to expand a file or result. Press `0` to collapse files, `1` to open files without test details, or `2` to open files and available test details. Jumps open available details and close the previous result. Page Up / Page Down scroll long details. Movement stops following new results; Escape resumes it, closing automatically opened details while preserving manually opened ones. Type `/` to search names, logs, and errors without hiding results. When file or title filters are active, Tab switches between matching results within those filters and all retained results, including earlier runs. Files with matches open automatically; others collapse, and unmatched items are dimmed. After Enter, arrows and `{` / `}` navigate matches; `[` / `]` visit matching failed tests. Ctrl+U clears the query. Escape exits search and restores the previous tree state, including explicit expansion changes. Press `?` for help; `?` or Escape closes it.
 
-Press `o` for verbose output grouped by file, starting at the selected result. Arrow keys and Page Up / Page Down scroll this view; `o` returns to the same tree selection. Unattributed output is kept separately for the latest run. Full terminal output is temporarily spooled to a private file and restored to scrollback when interaction closes.
+Press `o` for verbose output grouped by file, starting at the selected result. Arrow keys and Page Up / Page Down scroll this view; `o` returns to the same tree selection. Unattributed output is kept separately for the latest run, retaining only its most recent 64 KiB. Regular report output is temporarily spooled to a private file and restored to scrollback when interaction closes; unattributed worker output is never spooled. Redirect stderr to capture that output fully as it arrives. Use [`createOutputStream(label)`](../02-execution-context.md#labeled-output-streams) to attribute logger and library output to tests and hooks.
 
-Press `p` to edit file patterns or `t` to edit title patterns, replacing the corresponding CLI filters. Both accept multiple space-separated patterns; quote patterns containing spaces. Confirming a filter starts a run, or coalesces edits into one follow-up during an active run. `r` reruns the filters and is ignored during a run. `a` temporarily runs everything, queuing it if necessary without discarding filters. After a run, `R` reruns the selected test or file, `f` reruns failing files, `u` confirms snapshot updates for the current filters, and `c` clears retained results without rerunning.
+Press `p` to edit file patterns or `t` to edit title patterns, replacing the corresponding CLI filters. Both accept multiple space-separated patterns; quote patterns containing spaces. Confirming a filter starts a run, or coalesces edits into one follow-up during an active run. `r` reruns the filters and is ignored during a run. `a` temporarily runs everything, queuing it if necessary without discarding filters. After a run, `R` reruns the selected test or file, `f` reruns failing files, `u` confirms snapshot updates for the current filters with Enter, and `K` clears retained results without rerunning. Press `y` to copy the selected result or file, or `Y` to copy all retained failures.
 
 `q` stops watching and drops queued reruns but lets an active run finish inline; `i` can re-enter interaction until it finishes. Ctrl+C immediately interrupts and prints a copyable invocation after restoring the terminal. Results not rerun remain visible and counted as stale; partially rerun and incomplete files are identified separately.
 
 `w` toggles automatic watching without leaving the browser. Turning it off keeps the active run and manual rerun commands available. Turning it on again starts observing changes immediately, including during a manual run.
-
-When input or output is not a terminal, the existing line-oriented commands remain available: type `g` followed by Enter to filter files by a glob, or `m` followed by Enter to filter titles. Commands such as `r`, `a`, and `u` are also followed by Enter.
 
 ## Dependency tracking
 
@@ -68,11 +68,11 @@ If you run AVA in your CI with watch mode, the execution will exit with an error
 
 ## Manually rerunning all tests
 
-Press <kbd>a</kbd> to rerun all tests once. In line-oriented mode, follow it with <kbd>Enter</kbd>.
+Press <kbd>a</kbd> to rerun all tests once.
 
 ## Updating snapshots
 
-Press <kbd>u</kbd> and confirm to update snapshots for the current filters. In line-oriented mode, follow <kbd>u</kbd> with <kbd>Enter</kbd>.
+Press <kbd>u</kbd> and confirm to update snapshots for the current filters.
 
 ## Debugging
 

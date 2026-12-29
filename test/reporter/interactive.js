@@ -1,9 +1,13 @@
 import {Buffer} from 'node:buffer';
+import nodePath from 'node:path';
+import process from 'node:process';
 import {PassThrough, Writable} from 'node:stream';
+import {pathToFileURL} from 'node:url';
 import {stripVTControlCharacters} from 'node:util';
 
 import test from '@ava/test';
 import figures from 'figures';
+import sinon from 'sinon';
 
 import {chalk, set as setChalk} from '../../lib/chalk.js';
 import Notices from '../../lib/notices.js';
@@ -60,6 +64,32 @@ test('shows the byte-exact elided count for the unattributed output tail', t => 
 	t.is(lines.at(-1).length, outputTailLimit);
 });
 
+test.serial('links file rows and output headings without linking test output', t => {
+	const previous = process.env.FORCE_HYPERLINK;
+	process.env.FORCE_HYPERLINK = '1';
+	t.teardown(() => {
+		if (previous === undefined) {
+			delete process.env.FORCE_HYPERLINK;
+		} else {
+			process.env.FORCE_HYPERLINK = previous;
+		}
+	});
+	const {screen, output, reporter} = setup();
+	screen.stdout.isTTY = true;
+	const stackUrl = pathToFileURL(nodePath.resolve('relative-stack.js')).href;
+	const failed = reporter.results.files.get('/one.js').entries[1];
+	failed.err.stack = `Error: failure\n    at ${stackUrl}:4:4`;
+	reporter.formatResultDetails = () => 'Stack\n› relative-stack.js:4:4\nLogs\n› unrelated.js:4:4';
+	screen.open();
+	t.true(output().includes('\u{1B}]8;;file:///one.js'));
+	const heading = screen.outputLines().find(line => line.file === '/one.js' && !line.entry);
+	t.true(heading.text.includes('\u{1B}]8;;file:///one.js'));
+	const details = screen.outputLines().filter(line => line.entry === failed).map(line => line.text).join('\n');
+	t.true(details.includes(`\u{1B}]8;;${stackUrl}\u{1B}\\relative-stack.js:4:4`));
+	t.false(details.includes('\u{1B}\\unrelated.js:4:4'));
+	screen.close();
+});
+
 test('navigates, expands, scrolls and searches retained results', t => {
 	const {screen, stdin, output} = setup();
 	screen.open();
@@ -101,7 +131,7 @@ test('ignores removed shortcuts without consuming subsequent commands', t => {
 	for (const searching of [false, true]) {
 		screen.searching = searching;
 		screen.query = 'a';
-		for (const key of ['g', 'G', 'j', 'k', 'h', 'l']) {
+		for (const key of ['g', 'G', 'j', 'k', 'h', 'l', 'B']) {
 			screen.handleKey(key, {});
 			t.is(screen.selected, 2);
 			t.true(screen.following);
@@ -160,6 +190,75 @@ test('dispatches ecosystem-aligned filters and rerun commands', t => {
 	]);
 });
 
+test.serial('snapshot confirmation highlights its action, scope, and keys', t => {
+	setChalk({level: 1});
+	t.teardown(() => setChalk({level: 0}));
+	const {screen, actions} = setup();
+	screen.stdout.columns = 160;
+	screen.open();
+	t.teardown(() => screen.close());
+	for (const filter of ['one.js --match=*slow*', '']) {
+		screen.filterLabel = filter;
+		screen.onKeypress('u', {});
+		const scope = filter || 'all tests';
+		t.is(stripVTControlCharacters(screen.confirmation), `Update snapshots for ${scope}? Enter confirm · any other key cancel`);
+		t.true(screen.confirmation.includes(chalk.yellow.bold('Update snapshots')));
+		t.true(screen.confirmation.includes(chalk.cyan.bold(scope)));
+		t.true(screen.confirmation.includes(chalk.cyan.bold('Enter')));
+		t.true(screen.screenLines.includes(screen.confirmation));
+		screen.onKeypress('', {name: 'return'});
+	}
+
+	t.deepEqual(actions, [{type: 'update-snapshots'}, {type: 'update-snapshots'}]);
+	screen.onKeypress('u', {});
+	screen.onKeypress('', {name: 'escape'});
+	t.is(screen.confirmation, undefined);
+	t.is(actions.length, 2);
+});
+
+test.serial('snapshot confirmation stays readable and sanitizes scope without color', t => {
+	setChalk({level: 0});
+	const {screen, actions} = setup();
+	screen.stdout.columns = 160;
+	screen.filterLabel = 'one\u{1B}[2J.js';
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress('u', {});
+	t.is(screen.confirmation, 'Update snapshots for one.js? Enter confirm · any other key cancel');
+	t.true(screen.screenLines.includes(screen.confirmation));
+	screen.onKeypress('y', {});
+	t.is(screen.confirmation, undefined);
+	t.deepEqual(actions, []);
+});
+
+test('copy commands target the selected result and do not override input modes', t => {
+	const {screen, actions, reporter} = setup();
+	screen.selected = 2;
+	screen.handleKey('y', {});
+	screen.handleKey('Y', {});
+	t.deepEqual(actions, [
+		{type: 'copy-selection', file: '/one.js', entry: reporter.results.files.get('/one.js').entries[1]},
+		{type: 'copy-failures', file: '/one.js', entry: reporter.results.files.get('/one.js').entries[1]},
+	]);
+	screen.mode = 'title-filter';
+	screen.input = '';
+	screen.handleKey('y', {});
+	t.is(screen.input, 'y');
+	t.is(actions.length, 2);
+	screen.mode = '';
+	screen.showOutput = true;
+	screen.handleKey('K', {});
+	t.is(actions.at(-1).type, 'clear');
+	const count = actions.length;
+	screen.handleKey('C', {});
+	t.is(actions.length, count);
+	screen.handleKey('Y', {});
+	t.is(actions.at(-1).type, 'copy-failures');
+	const help = stripVTControlCharacters(screen.helpLines(100).join('\n'));
+	t.true(help.includes('Copy all failures'));
+	t.false(help.includes('Copy all failures and rerun command'));
+});
+
 test('debugs the selected test or file and rejects skipped tests', t => {
 	const {screen, actions, reporter} = setup();
 	screen.handleKey('d', {});
@@ -187,7 +286,7 @@ test('explains which command is unavailable during a run', t => {
 		['r', 'Run already in progress'],
 		['f', 'Rerunning failures is available after this run'],
 		['u', 'Updating snapshots is available after this run'],
-		['c', 'Clearing results is available after this run'],
+		['K', 'Clearing results is available after this run'],
 		['d', 'Debugging is available after this run'],
 		['R', 'Rerunning the selection is available after this run'],
 	]) {
@@ -274,13 +373,36 @@ test('keeps the live view interactive and restores captured output', t => {
 	t.is(std, '');
 	screen.onKeypress('o', {});
 	t.true(screen.showOutput);
-	t.true(screen.transcript.includes('worker output'));
+	t.false(screen.transcript.includes('worker output'));
 	screen.close();
 	t.is(report, 'report output\n');
 	t.is(std, 'worker output\n');
 	t.is(reporter.reportStream, reportStream);
 	t.is(reporter.stdStream, stdStream);
 	t.false(stdin.isRaw);
+});
+
+test('restores only the retained worker output and does not spool it', t => {
+	const {screen, reporter} = setup();
+	const reportStream = new PassThrough();
+	const stdStream = new PassThrough();
+	stdStream.isTTY = true;
+	let std = '';
+	stdStream.on('data', chunk => {
+		std += chunk.toString();
+	});
+	reporter.reportStream = reportStream;
+	reporter.stdStream = stdStream;
+	screen.open();
+	t.teardown(() => screen.close());
+	const spoolWrite = sinon.spy(screen.spool, 'write');
+	reporter.stdStream.write(Buffer.alloc(outputTailLimit + 10, 0x61));
+	reporter.stdStream.write(Buffer.from('stderr\n'));
+	t.is(std, '');
+	t.false(spoolWrite.called);
+	t.is(screen.transcript, '');
+	screen.close();
+	t.is(std, 'a'.repeat(outputTailLimit - 7) + 'stderr\n');
 });
 
 test('bounds interactive scrollback without discarding restored output', t => {
@@ -664,7 +786,7 @@ test('help is modal and Escape returns from help, output, and monitoring', t => 
 	const {screen, actions} = setup();
 	screen.handleKey('o', {});
 	screen.handleKey('?', {});
-	for (const command of ['q', 'w', 'r', 'R', 'a', 'f', 'u', 'c', 'd', 'p', 't', 'o', 's', 'F']) {
+	for (const command of ['q', 'w', 'r', 'R', 'a', 'f', 'u', 'c', 'K', 'y', 'Y', 'd', 'p', 't', 'o', 's', 'F']) {
 		screen.handleKey(command, {});
 	}
 
@@ -719,6 +841,8 @@ test('colored help and command hints fit the terminal and prioritize watch', t =
 
 	const commands = stripVTControlCharacters(screen.commandLine(100));
 	t.true(commands.indexOf('w watch') < commands.indexOf('o output'));
+	t.true(commands.includes('y copy'));
+	t.false(commands.includes('Y'));
 	screen.stdout.columns = 40;
 	screen.help = true;
 	screen.render();
@@ -760,6 +884,9 @@ test('title remains compact across terminal sizes', t => {
 	screen.stdout.rows = 24;
 	screen.open();
 	t.teardown(() => screen.close());
+	const title = screen.screenLines[0];
+	screen.onKeypress('B', {});
+	t.is(screen.screenLines[0], title);
 	let lines = screen.screenLines.map(line => stripVTControlCharacters(line));
 	t.true(lines[0].startsWith('AVA Results'));
 	t.is(lines[1], '─'.repeat(79));
@@ -815,7 +942,7 @@ test('output and monitoring hints describe their views and watching can be stopp
 	t.false(hints.includes('/ search'));
 	t.false(hints.includes('r rerun'));
 	t.false(hints.includes('d debug'));
-	t.false(hints.includes('c clear'));
+	t.false(hints.includes('K clear'));
 	t.is(stripVTControlCharacters(screen.commandLine(5)), '? · q');
 	screen.handleKey('/', {});
 	screen.handleKey('', {name: 'return'});
@@ -1069,16 +1196,40 @@ test.serial('search scope explains active filters and highlights shortcut keys',
 	screen.open();
 	t.teardown(() => screen.close());
 	screen.onKeypress('/', {});
-	t.true(screen.screenLines.some(line => stripVTControlCharacters(line).includes('all results')));
+	screen.onKeypress('all results', {});
+	t.true(screen.screenLines.some(line => stripVTControlCharacters(line) === 'Search: /all results · Scope: all results'));
+	t.true(screen.screenLines.some(line => line.includes(chalk.cyan.bold('/all results'))));
+	t.true(screen.screenLines.some(line => line.includes(chalk.dim(' · Scope: all results'))));
 	t.false(stripVTControlCharacters(screen.commandLine(120)).includes('Tab scope'));
 	screen.filterLabel = 'one.js';
 	screen.render();
-	t.true(screen.screenLines.some(line => stripVTControlCharacters(line).includes('current filters')));
+	t.true(screen.screenLines.some(line => stripVTControlCharacters(line) === 'Search: /all results · Scope: current filters'));
 	t.true(screen.commandLine(120).includes(chalk.cyan.bold('Tab')));
 	screen.onKeypress('', {name: 'tab'});
-	t.true(screen.screenLines.some(line => stripVTControlCharacters(line).includes('all results')));
+	t.true(screen.screenLines.some(line => stripVTControlCharacters(line) === 'Search: /all results · Scope: all results'));
 	screen.onKeypress('', {name: 'return'});
+	t.true(screen.screenLines.some(line => stripVTControlCharacters(line) === 'Search: /all results · Scope: all results'));
 	t.true(screen.commandLine(120).includes(chalk.cyan.bold('Esc')));
+});
+
+test.serial('search keeps its labeled scope visible beside long terms without color', t => {
+	setChalk({level: 0});
+	const {screen} = setup();
+	screen.stdout.columns = 25;
+	screen.filterLabel = 'one.js';
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress('/', {});
+	screen.onKeypress('alpha\u{1B}[2J beta gamma', {});
+	const footer = '/alph… · Scope: filtered';
+	t.true(screen.screenLines.includes(footer));
+	screen.onKeypress('', {name: 'return'});
+	t.true(screen.screenLines.includes(footer));
+	screen.onKeypress('', {name: 'tab'});
+	const broadened = screen.screenLines.find(line => line.endsWith(' · Scope: all'));
+	t.truthy(broadened);
+	t.true(broadened.length <= 24);
+	t.false(broadened.includes('\u{1B}'));
 });
 
 test('filter inputs stay visible in narrow terminals without control sequences', t => {
@@ -1218,25 +1369,51 @@ test('notice indicator clears on review while notices remain available', t => {
 	t.is(reporter.notices.unreadCount, 0);
 });
 
-test('search finds notices while their group is collapsed and restores it afterwards', t => {
+test('result search excludes notices while their dedicated view remains available', t => {
 	const {screen, reporter} = setup();
+	screen.stdout.rows = 24;
 	reporter.notices = new Notices();
 	reporter.notices.publish({
 		id: 'service', source: 'sample', level: 'info', message: 'Unexpected message',
 	});
-	screen.handleKey('/', {});
-	for (const character of 'unexpected') {
-		screen.handleKey(character, {});
-	}
-
-	t.true(screen.noticesExpanded);
-	t.is(screen.items()[screen.selected].notice.message, 'Unexpected message');
-	screen.handleKey('', {name: 'return'});
-	screen.handleKey('', {name: 'return'});
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress('/', {});
+	t.true(screen.items({includeCollapsed: true}).every(item => item.file));
+	screen.onKeypress('unexpected', {});
+	t.deepEqual(screen.searchMatches(), []);
+	t.false(screen.screenLines.some(line => line.includes('Unexpected message')));
+	screen.onKeypress('', {name: 'return'});
+	t.deepEqual(screen.searchMatches(), []);
+	screen.onKeypress('n', {});
 	t.true(screen.showNotices);
-	screen.handleKey('', {name: 'escape'});
-	screen.handleKey('', {name: 'escape'});
-	t.false(screen.noticesExpanded);
+	t.true(screen.screenLines.some(line => line.includes('Unexpected message')));
+	t.is(reporter.notices.unreadCount, 0);
+	screen.onKeypress('', {name: 'escape'});
+	t.false(screen.showNotices);
+	t.is(screen.query, 'unexpected');
+	t.false(screen.screenLines.some(line => line.includes('Unexpected message')));
+	t.true(screen.outputLines().some(line => line.text.includes('Unexpected message')));
+});
+
+test('notices arriving during result search do not change matches or selection', t => {
+	const {screen, reporter} = setup();
+	reporter.notices = new Notices();
+	const stop = reporter.notices.subscribe(() => screen.noticesChanged());
+	t.teardown(stop);
+	screen.open();
+	t.teardown(() => screen.close());
+	screen.onKeypress('/', {});
+	screen.onKeypress('alpha', {});
+	const selected = screen.items()[screen.selected].entry;
+	reporter.notices.publish({
+		id: 'service', source: 'sample', level: 'info', message: 'alpha notice',
+	});
+	t.deepEqual(screen.searchMatches().map(index => screen.items()[index].entry), [selected]);
+	t.is(screen.items()[screen.selected].entry, selected);
+	t.true(screen.items({includeCollapsed: true}).every(item => item.file));
+	t.false(screen.screenLines.some(line => line.includes('alpha notice')));
+	t.is(reporter.notices.unreadCount, 1);
 });
 
 test('expanded notices wrap long lines without repeating or losing text', t => {
