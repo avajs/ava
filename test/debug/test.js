@@ -1,5 +1,6 @@
 import {Buffer} from 'node:buffer';
 import http from 'node:http';
+import {Session} from 'node:inspector';
 import process from 'node:process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -28,10 +29,10 @@ test('gateway discovery advertises only gateway URLs and rejects untrusted hosts
 	const records = [];
 	const session = new DebugSession({
 		targetUrl: 'file:///project/test%20%23.js',
-		emit(record) {
+		emitStateChange(record) {
 			records.push(record);
 		},
-		send() {},
+		sendToWorker() {},
 		signalError: error => t.fail(error.message),
 	});
 	t.teardown(() => session.disconnect('worker-exit'));
@@ -85,7 +86,7 @@ test('a busy preferred port falls back without disturbing its owner', async t =>
 	t.teardown(() => occupied.close());
 	const {port} = occupied.address();
 	const session = new DebugSession({
-		port, emit() {}, send() {}, signalError: error => t.fail(error.message),
+		port, emitStateChange() {}, sendToWorker() {}, signalError: error => t.fail(error.message),
 	});
 	t.teardown(() => session.disconnect('worker-exit'));
 	t.not(await session.prepare(), port);
@@ -106,8 +107,8 @@ test('reports when both configured debugger ports are busy', async t => {
 	const session = new DebugSession({
 		port: first.address().port,
 		fallbackPort: second.address().port,
-		emit() {},
-		send() {},
+		emitStateChange() {},
+		sendToWorker() {},
 		signalError: error => t.fail(error.message),
 	});
 	t.teardown(() => session.disconnect('worker-exit'));
@@ -115,10 +116,10 @@ test('reports when both configured debugger ports are busy', async t => {
 });
 
 test('a reserved gateway is unavailable until the inspector is ready', async t => {
-	const session = new DebugSession({emit() {}, send() {}, signalError: error => t.fail(error.message)});
+	const session = new DebugSession({emitStateChange() {}, sendToWorker() {}, signalError: error => t.fail(error.message)});
 	t.teardown(() => session.disconnect('worker-exit'));
 	const port = await session.prepare();
-	const other = new DebugSession({emit() {}, send() {}, signalError: error => t.fail(error.message)});
+	const other = new DebugSession({emitStateChange() {}, sendToWorker() {}, signalError: error => t.fail(error.message)});
 	t.teardown(() => other.disconnect('worker-exit'));
 	t.not(await other.prepare(), port);
 	const response = await fetch(`http://127.0.0.1:${port}/json/list`);
@@ -137,10 +138,10 @@ test('gateway accepts the Host header used by the VS Code WebSocket client', asy
 	t.teardown(() => inspector.close());
 	const records = [];
 	const session = new DebugSession({
-		emit(record) {
+		emitStateChange(record) {
 			records.push(record);
 		},
-		send() {},
+		sendToWorker() {},
 		signalError: error => t.fail(error.message),
 	});
 	t.teardown(() => session.disconnect('worker-exit'));
@@ -181,13 +182,13 @@ test('thread debugger attachment is announced after native inspector output', as
 	const records = [];
 	const session = new DebugSession({
 		waitForNativeOutput: true,
-		emit(record) {
+		emitStateChange(record) {
 			records.push(record);
 			if (record.type === 'debug-attached') {
 				resolve();
 			}
 		},
-		send() {},
+		sendToWorker() {},
 		signalError: error => t.fail(error.message),
 	});
 	t.teardown(() => session.disconnect('worker-exit'));
@@ -232,10 +233,10 @@ test('disconnect cancels a pending native inspector output probe', async t => {
 	const records = [];
 	const session = new DebugSession({
 		waitForNativeOutput: true,
-		emit(record) {
+		emitStateChange(record) {
 			records.push(record);
 		},
-		send() {},
+		sendToWorker() {},
 		signalError: error => t.fail(error.message),
 	});
 	t.teardown(() => session.disconnect('worker-exit'));
@@ -274,7 +275,7 @@ test.serial('worker exit cancels an in-flight inspector release timer', async t 
 		scheduled.restore();
 		cleared.restore();
 	});
-	const session = new DebugSession({emit() {}, send() {}, signalError: error => t.fail(error.message)});
+	const session = new DebugSession({emitStateChange() {}, sendToWorker() {}, signalError: error => t.fail(error.message)});
 	t.teardown(() => session.disconnect('worker-exit'));
 	await session.listen('ws://127.0.0.1:1/target');
 	session.disconnect();
@@ -293,7 +294,7 @@ test.serial('inspector closure waits for the release WebSocket close handshake',
 	const send = sinon.spy();
 	const emit = sinon.spy();
 	const session = new DebugSession({
-		emit, send, waitForNativeOutput: true, signalError: error => t.fail(error.message),
+		emitStateChange: emit, sendToWorker: send, waitForNativeOutput: true, signalError: error => t.fail(error.message),
 	});
 	t.teardown(() => session.disconnect('worker-exit'));
 	await session.listen('ws://127.0.0.1:1/target');
@@ -314,7 +315,7 @@ test.serial('a failed release closes the worker without requesting unsafe inspec
 	t.teardown(() => constructor.restore());
 	const send = sinon.spy();
 	const signalError = sinon.spy();
-	const session = new DebugSession({emit() {}, send, signalError});
+	const session = new DebugSession({emitStateChange() {}, sendToWorker: send, signalError});
 	t.teardown(() => session.disconnect('worker-exit'));
 	await session.listen('ws://127.0.0.1:1/target');
 	session.disconnect();
@@ -331,7 +332,7 @@ test.serial('disconnect during manual continue waits for the same inspector clos
 	t.teardown(() => constructor.restore());
 	const send = sinon.spy();
 	const emit = sinon.spy();
-	const session = new DebugSession({emit, send, signalError: error => t.fail(error.message)});
+	const session = new DebugSession({emitStateChange: emit, sendToWorker: send, signalError: error => t.fail(error.message)});
 	t.teardown(() => session.disconnect('worker-exit'));
 	await session.listen('ws://127.0.0.1:1/target');
 	session.continue();
@@ -352,7 +353,7 @@ test.serial('test completion during manual continue waits for the release handsh
 	const constructor = sinon.stub(globalThis, 'WebSocket').callsFake(() => connection);
 	t.teardown(() => constructor.restore());
 	const emit = sinon.spy();
-	const session = new DebugSession({emit, send() {}, signalError: error => t.fail(error.message)});
+	const session = new DebugSession({emitStateChange: emit, sendToWorker() {}, signalError: error => t.fail(error.message)});
 	t.teardown(() => session.disconnect('worker-exit'));
 	await session.listen('ws://127.0.0.1:1/target');
 	session.continue();
@@ -397,10 +398,13 @@ function observe(worker) {
 	return {records, waitFor};
 }
 
-test('places the selected callback breakpoint at an executable source location', async t => {
+test.serial('places the selected callback breakpoint at an executable source location', async t => {
+	const post = sinon.spy(Session.prototype, 'post');
 	const breakpoint = new TestBreakpoint();
-	t.teardown(() => breakpoint.close());
-	const post = sinon.spy(breakpoint, 'post');
+	t.teardown(() => {
+		breakpoint.close();
+		post.restore();
+	});
 	await breakpoint.install(() => 'selected callback');
 	const request = post.getCalls().find(call => call.args[0] === 'Debugger.setBreakpoint');
 	t.truthy(request);
@@ -491,7 +495,7 @@ test('reports an unexpected thread debug PID helper exit and releases the worker
 	await waitFor('internal-error');
 	await worker.promise;
 	t.true(records.some(record => record.type === 'debug-disconnected' && record.reason === 'error'));
-	t.true(records.some(record => record.type === 'internal-error' && record.err.message.includes('debugger helper exited unexpectedly')));
+	t.true(records.some(record => record.type === 'internal-error' && record.err.message.includes('PID discovery helper exited unexpectedly')));
 });
 
 async function connect(url) {
