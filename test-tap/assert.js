@@ -822,6 +822,8 @@ test('.like()', t => {
 	passes(t, () => assertions.like([1, 2, 3], [1, 2]));
 	// eslint-disable-next-line no-sparse-arrays
 	passes(t, () => assertions.like([1, 2, 3], [1, , 3]));
+	// eslint-disable-next-line no-sparse-arrays
+	passes(t, () => assertions.like([1, 2, 3], [1, ,]));
 
 	fails(t, () => assertions.like([1, 2, 3], [3, 2, 1]));
 	// eslint-disable-next-line no-sparse-arrays
