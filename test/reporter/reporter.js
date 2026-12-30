@@ -432,6 +432,105 @@ test('output view identifies retained and partially stale results', t => {
 	t.true(lines.has('✓ untouched ~ stale'));
 });
 
+test('closing interactive mode restores current watch results and resumes inline reporting', t => {
+	const {output, reporter, status, runStats} = setup({verbose: true, watching: true});
+	output.chunks = [];
+	const screen = new Interactive({
+		reporter, stdin: {}, stdout: output, watching: true, onAction() {},
+	});
+	screen.captureOutput();
+	t.teardown(() => screen.restoreOutput());
+	status.emit(passed('a.js', 'repeated', ['old log']));
+	status.emit(passed('b.js', 'untouched'));
+	status.emit({type: 'worker-finished', testFile: file('a.js')});
+	status.emit({type: 'worker-finished', testFile: file('b.js')});
+	reporter.startRun({
+		files: [file('a.js')], filePathPrefix: projectDir + path.sep, status, firstRun: false,
+	});
+	status.emit({type: 'stats', stats: runStats});
+	status.emit(passed('a.js', 'repeated', ['new log']));
+	screen.running = true;
+	reporter.lastLineIsEmpty = true;
+	reporter.lastOutputWasNotice = true;
+	screen.restoreOutput();
+	const restored = stripVTControlCharacters(output.text);
+	t.true(restored.includes('new log'));
+	t.false(restored.includes('old log'));
+	t.true(restored.includes('untouched ~ stale'));
+	t.true(restored.includes('2 passed (1 stale)'));
+	t.is(reporter.reportStream, output);
+	t.true(reporter.lastLineIsEmpty);
+	t.false(reporter.lastOutputWasNotice);
+
+	status.emit(passed('a.js', 'later result'));
+	status.emit({type: 'worker-finished', testFile: file('a.js')});
+	t.true(output.text.includes('later result'));
+});
+
+test('restored interactive summary matches the regular reporter', t => {
+	const options = {
+		watching: true,
+		failFast: true,
+		previousFailures: 2,
+		stats: {
+			failedTests: 1, failedHooks: 1, updatedSnapshots: 2, removedSnapshots: 1,
+			unhandledRejections: 1, uncaughtExceptions: 1, remainingTests: 1, finishedWorkers: 1,
+			parallelRuns: {currentFileCount: 1, currentIndex: 0, totalRuns: 2},
+		},
+	};
+	const regular = setup(options);
+	const interactive = setup(options);
+	regular.output.chunks = [];
+	interactive.output.chunks = [];
+	const screen = new Interactive({
+		reporter: interactive.reporter, stdin: {}, stdout: interactive.output, watching: true, onAction() {},
+	});
+	screen.captureOutput();
+	t.teardown(() => screen.restoreOutput());
+	for (const {status} of [regular, interactive]) {
+		status.emit(failed('a.js', 'broken'));
+		status.emit({...failed('a.js', 'setup'), type: 'hook-failed', outputId: 1});
+		status.emit({
+			type: 'test-output', testFile: file('a.js'), label: 'shared', chunk: Buffer.from('outside test'),
+		});
+	}
+
+	regular.reporter.endRun();
+	interactive.reporter.endRun();
+	screen.restoreOutput();
+	const regularText = plainOutput(regular.output.text);
+	const restoredText = plainOutput(interactive.output.text);
+	const regularSummary = regularText.slice(regularText.indexOf('─\nSummary'));
+	const restoredSummary = restoredText.slice(restoredText.indexOf('─\nSummary'));
+	t.true(regularText.includes('─\nSummary'));
+	t.true(restoredText.includes('─\nSummary'));
+	t.is(restoredSummary, regularSummary);
+	t.true(restoredSummary.includes('Failed tests'));
+	t.true(restoredSummary.includes('Other failures'));
+	t.is((restoredText.match(/Unattributed output: shared/g) ?? []).length, 1);
+});
+
+test('restored interactive summary preserves empty and unmatched selections', t => {
+	for (const options of [
+		{emptyParallelRun: true},
+		{selection: {ignoredFilterPatternFiles: [], selectionCount: 0, testFileCount: 0}},
+		{matching: true, stats: {selectedTests: 0}},
+	]) {
+		const regular = setup(options);
+		const interactive = setup(options);
+		regular.output.chunks = [];
+		interactive.output.chunks = [];
+		const screen = new Interactive({
+			reporter: interactive.reporter, stdin: {}, stdout: interactive.output, onAction() {},
+		});
+		screen.captureOutput();
+		regular.reporter.endRun();
+		interactive.reporter.endRun();
+		screen.restoreOutput();
+		t.is(plainOutput(interactive.output.text), plainOutput(regular.output.text));
+	}
+});
+
 test('separates detailed results and sections, and names failed assertions', t => {
 	const {output, reporter, status} = setup({verbose: true});
 	const failure = {

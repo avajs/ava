@@ -20,6 +20,12 @@ function setup() {
 	const reporter = {
 		results: new ResultModel(), reportStream: new PassThrough(),
 		relativeFile: file => file.slice('/project/'.length), formatResultDetails: () => '',
+		lastLineIsEmpty: true,
+		writeLine: Reporter.prototype.writeLine,
+		ensureEmptyLine: Reporter.prototype.ensureEmptyLine,
+		writeSummary: Reporter.prototype.writeSummary,
+		writeFailureIndex: Reporter.prototype.writeFailureIndex,
+		writeNotices: Reporter.prototype.writeNotices,
 	};
 	const stdin = new PassThrough();
 	stdin.setRawMode = raw => {

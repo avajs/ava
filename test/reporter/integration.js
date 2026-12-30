@@ -327,6 +327,9 @@ test('interactive failure copying includes diagnostics and a runnable command', 
 	child.stdin.write('q');
 	const result = await child;
 	t.is(result.exitCode, 1, result.stdout);
+	const scrollback = result.stdout.split('\u{1B}[?1049l').at(-1);
+	t.true(scrollback.includes('\nSummary\n'), scrollback);
+	t.true(scrollback.includes('\nFailed tests\n'), scrollback);
 });
 
 test('negated file filters remain relative to the invocation directory', async t => {
@@ -370,6 +373,37 @@ test('configuration notice colors its path unless color is disabled', async t =>
 		}
 	}
 });
+
+for (const watching of [false, true]) {
+	const runTest = watching && (process.env.TEST_AVA_SKIP_WATCH_MODE || !watchAvailable(interactiveFixture)) ? test.skip : test;
+	runTest(`${watching ? 'watch' : 'interactive'} scrollback places configuration notices before and after results`, async t => {
+		const child = execaNode(cli, [
+			watching ? '--watch' : '--interactive', '--no-color', '--config', 'test/reporter/fixtures/ava.config.js',
+		], {
+			cwd: root, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', interactiveTerminal], reject: false,
+		});
+		t.teardown(() => child.kill('SIGKILL'));
+		let output = '';
+		child.stdout.on('data', chunk => {
+			output += chunk;
+		});
+		while (!output.includes('✓ slow interactive test')) {
+			await once(child.stdout, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
+		}
+
+		child.stdin.write('q');
+		const result = await child;
+		const before = result.stdout.split('\u{1B}[?1049h', 1)[0];
+		const after = result.stdout.split('\u{1B}[?1049l').at(-1);
+		t.is(result.exitCode, 0);
+		t.is((before.match(/Using configuration from/g) ?? []).length, 1);
+		t.true(before.endsWith('\n\n'), before);
+		t.is((after.match(/Using configuration from/g) ?? []).length, 1);
+		t.true(after.includes('slow interactive test'));
+		t.true(after.indexOf('slow interactive test') < after.indexOf('1 passed'));
+		t.true(after.indexOf('1 passed') < after.indexOf('Using configuration from'));
+	});
+}
 
 for (const watching of [false, true]) {
 	const runTest = watching && (process.env.TEST_AVA_SKIP_WATCH_MODE || !watchAvailable(interactiveFixture)) ? test.skip : test;

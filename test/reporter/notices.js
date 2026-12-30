@@ -6,6 +6,7 @@ import figures from 'figures';
 
 import {chalk, set as setChalk} from '../../lib/chalk.js';
 import Notices from '../../lib/notices.js';
+import Interactive from '../../lib/reporter/interactive.js';
 import {formatNotice} from '../../lib/reporter/notices.js';
 import Reporter from '../../lib/reporter/reporter.js';
 
@@ -186,4 +187,89 @@ test('repeats current notices after each summary without marking them viewed', t
 	t.true(output.includes(`${figures.info} Startup`));
 	t.false(output.includes('Updated'));
 	t.is(notices.unreadCount, 1);
+});
+
+test('prints notices before interaction and after the restored summary', t => {
+	const stream = new PassThrough();
+	let output = '';
+	stream.on('data', chunk => {
+		output += chunk;
+	});
+	const notices = new Notices();
+	const reporter = new Reporter({
+		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream, notices,
+	});
+	notices.publish({
+		id: 'startup', source: 'ava', level: 'info', message: 'Startup notice',
+	});
+	reporter.writeNotice(notices.items.values().next().value);
+	const screen = new Interactive({
+		reporter, stdin: {}, stdout: stream, onAction() {},
+	});
+	screen.captureOutput();
+	t.teardown(() => screen.restoreOutput());
+	notices.publish({
+		id: 'later', source: 'ava', level: 'warning', message: 'Later notice',
+	});
+	reporter.results.observe({type: 'test-passed', testFile: '/project/test.js', title: 'example'});
+	screen.restoreOutput();
+
+	const start = output.indexOf('Startup notice');
+	const result = output.indexOf('example');
+	const summary = output.indexOf('1 passed');
+	const end = output.lastIndexOf('Startup notice');
+	t.is((output.match(/Startup notice/g) ?? []).length, 2);
+	t.true(output.includes('Startup notice\n\nFile:'));
+	t.true(start < result);
+	t.true(result < summary);
+	t.true(summary < end);
+	t.true(output.indexOf('Later notice') > summary);
+	t.is(notices.unreadCount, 2);
+});
+
+test('does not add another empty line before interaction when output is already separated', t => {
+	const stream = new PassThrough();
+	let output = '';
+	stream.on('data', chunk => {
+		output += chunk;
+	});
+	const reporter = new Reporter({
+		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream,
+	});
+	reporter.writeLine('Previous output');
+	reporter.writeLine();
+	const screen = new Interactive({
+		reporter, stdin: {}, stdout: stream, onAction() {},
+	});
+	screen.captureOutput();
+	t.teardown(() => screen.restoreOutput());
+	t.is(output, 'Previous output\n\n');
+});
+
+test('prints notices after the final summary when leaving during a run', t => {
+	const stream = new PassThrough();
+	let output = '';
+	stream.on('data', chunk => {
+		output += chunk;
+	});
+	const notices = new Notices();
+	const reporter = new Reporter({
+		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream, notices,
+	});
+	notices.publish({
+		id: 'startup', source: 'ava', level: 'info', message: 'Startup',
+	});
+	reporter.writeNotice(notices.items.values().next().value);
+	const screen = new Interactive({
+		reporter, stdin: {}, stdout: stream, onAction() {},
+	});
+	screen.running = true;
+	screen.captureOutput();
+	t.teardown(() => screen.restoreOutput());
+	screen.restoreOutput();
+	t.is((output.match(/Startup/g) ?? []).length, 1);
+	reporter.renderRunSummary = () => reporter.writeLine('Final summary');
+	reporter.endRun();
+	t.is((output.match(/Startup/g) ?? []).length, 2);
+	t.true(output.indexOf('Final summary') < output.lastIndexOf('Startup'));
 });

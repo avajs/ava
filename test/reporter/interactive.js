@@ -7,11 +7,11 @@ import {stripVTControlCharacters} from 'node:util';
 
 import test from '@ava/test';
 import figures from 'figures';
-import sinon from 'sinon';
 
 import {chalk, set as setChalk} from '../../lib/chalk.js';
 import Notices from '../../lib/notices.js';
 import Interactive, {failingFiles} from '../../lib/reporter/interactive.js';
+import Reporter from '../../lib/reporter/reporter.js';
 import ResultModel, {outputTailLimit} from '../../lib/reporter/result-model.js';
 
 function setup() {
@@ -23,9 +23,17 @@ function setup() {
 				['/one.js', {finished: true, entries: [pass, fail]}],
 				['/two.js', {finished: true, stale: true, entries: [{type: 'test-passed', title: 'gamma'}]}],
 			]),
+			unattributedOutput: [],
 		},
 		relativeFile: file => file.slice(1),
+		filePath: (file, style = value => value) => style(file.slice(1)),
 		formatResultDetails: () => Array.from({length: 20}, (_, index) => `detail ${index}`).join('\n'),
+		lastLineIsEmpty: true,
+		writeLine: Reporter.prototype.writeLine,
+		ensureEmptyLine: Reporter.prototype.ensureEmptyLine,
+		writeSummary: Reporter.prototype.writeSummary,
+		writeFailureIndex: Reporter.prototype.writeFailureIndex,
+		writeNotices: Reporter.prototype.writeNotices,
 	};
 	const stdin = new PassThrough();
 	stdin.isRaw = false;
@@ -347,7 +355,7 @@ test('does not preserve detail colors when color is disabled', t => {
 	t.false(output().includes('\u{1B}[31m'));
 });
 
-test('keeps the live view interactive and restores captured output', t => {
+test('keeps the live view interactive and restores its results', t => {
 	const {screen, reporter, stdin} = setup();
 	const reportStream = new PassThrough();
 	const stdStream = new PassThrough();
@@ -373,21 +381,29 @@ test('keeps the live view interactive and restores captured output', t => {
 	t.is(std, '');
 	screen.onKeypress('o', {});
 	t.true(screen.showOutput);
-	t.false(screen.transcript.includes('worker output'));
 	screen.close();
-	t.is(report, 'report output\n');
+	t.true(report.includes('File: one.js'));
+	t.true(report.includes('alpha'));
+	t.true(report.includes('beta'));
+	t.true(report.includes('gamma'));
+	t.false(report.includes('report output'));
 	t.is(std, 'worker output\n');
 	t.is(reporter.reportStream, reportStream);
 	t.is(reporter.stdStream, stdStream);
 	t.false(stdin.isRaw);
 });
 
-test('restores only the retained worker output and does not spool it', t => {
+test('restores only the retained worker output', t => {
 	const {screen, reporter} = setup();
+	reporter.results = new ResultModel();
 	const reportStream = new PassThrough();
 	const stdStream = new PassThrough();
 	stdStream.isTTY = true;
+	let report = '';
 	let std = '';
+	reportStream.on('data', chunk => {
+		report += chunk;
+	});
 	stdStream.on('data', chunk => {
 		std += chunk.toString();
 	});
@@ -395,18 +411,22 @@ test('restores only the retained worker output and does not spool it', t => {
 	reporter.stdStream = stdStream;
 	screen.open();
 	t.teardown(() => screen.close());
-	const spoolWrite = sinon.spy(screen.spool, 'write');
-	reporter.stdStream.write(Buffer.alloc(outputTailLimit + 10, 0x61));
-	reporter.stdStream.write(Buffer.from('stderr\n'));
+	const chunks = [Buffer.alloc(outputTailLimit + 10, 0x61), Buffer.from('stderr\n')];
+	for (const chunk of chunks) {
+		reporter.results.observe({type: 'worker-stdout', testFile: '/one.js', chunk});
+		reporter.stdStream.write(chunk);
+	}
+
 	t.is(std, '');
-	t.false(spoolWrite.called);
-	t.is(screen.transcript, '');
 	screen.close();
 	t.is(std, 'a'.repeat(outputTailLimit - 7) + 'stderr\n');
+	t.true(report.includes('17 preceding bytes elided'));
+	t.false(report.includes('stderr'));
 });
 
-test('bounds interactive scrollback without discarding restored output', t => {
+test('restores current results rather than earlier formatted output', t => {
 	const {screen, reporter} = setup();
+	reporter.results = new ResultModel();
 	const reportStream = new PassThrough();
 	let restored = '';
 	reportStream.on('data', chunk => {
@@ -415,12 +435,66 @@ test('bounds interactive scrollback without discarding restored output', t => {
 	reporter.reportStream = reportStream;
 	screen.open();
 	t.teardown(() => screen.close());
-	const output = Array.from({length: 2100}, (_, index) => `line ${index}\n`).join('');
-	reporter.reportStream.write(output);
-	t.false(screen.transcript.includes('line 0\n'));
-	t.true(screen.transcript.includes('line 2099\n'));
+	reporter.results.startRun({retain: false});
+	reporter.results.observe({type: 'test-passed', testFile: '/one.js', title: 'old result'});
+	reporter.reportStream.write('old report\n');
+	reporter.results.startRun({retain: false});
+	reporter.results.observe({type: 'test-passed', testFile: '/two.js', title: 'current result'});
+	reporter.reportStream.write('current formatted report\n');
 	screen.close();
-	t.is(restored, output);
+	t.true(restored.includes('current result'));
+	t.true(restored.includes('1 passed'));
+	t.false(restored.includes('old result'));
+	t.false(restored.includes('old report'));
+	t.false(restored.includes('current formatted report'));
+});
+
+test('restores logs from tests still running when interactive mode closes', t => {
+	const {screen, reporter} = setup();
+	reporter.results = new ResultModel();
+	reporter.results.observe({type: 'selected-test', testFile: '/one.js', title: 'pending test'});
+	reporter.formatResultDetails = entry => entry.logs?.join('\n') ?? '';
+	const reportStream = new PassThrough();
+	let report = '';
+	reportStream.on('data', chunk => {
+		report += chunk;
+	});
+	reporter.reportStream = reportStream;
+	screen.running = true;
+	screen.runStatus = {pendingTestsLogs: new Map([['/one.js', new Map([['pending test', ['pending log']]])]])};
+	screen.open();
+	screen.close();
+	t.true(report.includes('pending test'));
+	t.true(report.includes('pending log'));
+});
+
+test('restores pending worker output without duplicating output already retained on stderr', t => {
+	for (const alreadyWritten of [false, true]) {
+		const {screen, reporter} = setup();
+		reporter.results = new ResultModel();
+		reporter.results.observe({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.from('worker marker\n')});
+		const reportStream = new PassThrough();
+		const stdStream = new PassThrough();
+		stdStream.isTTY = true;
+		let report = '';
+		let std = '';
+		reportStream.on('data', chunk => {
+			report += chunk;
+		});
+		stdStream.on('data', chunk => {
+			std += chunk;
+		});
+		reporter.reportStream = reportStream;
+		reporter.stdStream = stdStream;
+		screen.open();
+		if (alreadyWritten) {
+			reporter.stdStream.write('worker marker\n');
+		}
+
+		screen.close();
+		t.is((report.match(/worker marker/g) ?? []).length, Number(!alreadyWritten));
+		t.is((std.match(/worker marker/g) ?? []).length, Number(alreadyWritten));
+	}
 });
 
 test('preserves scroll position when output arrives and keeps redirected stderr live', t => {
@@ -443,7 +517,6 @@ test('preserves scroll position when output arrives and keeps redirected stderr 
 	t.is(screen.outputOffset, offset);
 	reporter.stdStream.write('redirected output');
 	t.is(stderr, 'redirected output');
-	t.false(screen.transcript.includes('redirected output'));
 	screen.close();
 });
 
@@ -709,6 +782,21 @@ test('Ctrl+u clears a search while editing or navigating', t => {
 	t.is(screen.query, '');
 	screen.handleKey('a', {});
 	t.is(screen.query, 'a');
+});
+
+test('backspace removes whole graphemes from search and filters', t => {
+	for (const command of ['/', 'p', 't']) {
+		const {screen} = setup();
+		screen.handleKey(command, {});
+		screen.handleKey('a😺👩🏽‍💻e\u{301}', {});
+		for (const expected of ['a😺👩🏽‍💻', 'a😺', 'a', '', '']) {
+			screen.handleKey('', {name: 'backspace'});
+			t.is(screen.input, expected);
+			if (command === '/') {
+				t.is(screen.query, expected);
+			}
+		}
+	}
 });
 
 test('output jumps to retained selection and always includes successful results', t => {
@@ -1183,7 +1271,7 @@ test('command hints reflect search entry, active search, and confirmation', t =>
 	t.true(stripVTControlCharacters(screen.commandLine(24)).includes('Esc exit search'));
 	screen.confirmation = 'Confirm?';
 	hints = stripVTControlCharacters(screen.commandLine(100));
-	t.true(hints.includes('y/Enter confirm'));
+	t.true(hints.includes('Enter confirm'));
 	t.true(hints.includes('Esc cancel'));
 	t.false(hints.includes('q quit'));
 });
