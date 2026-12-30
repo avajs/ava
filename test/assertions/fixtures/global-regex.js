@@ -25,3 +25,18 @@ test('t.throwsAsync() with a global message regex matches on every call', async 
 		throw new Error('boom happened');
 	}, {message: pattern})));
 });
+
+test('assertions accept frozen regular expressions', t => {
+	t.regex('foo', Object.freeze(/foo/));
+	t.notRegex('bar', Object.freeze(/foo/g));
+	t.throws(() => {
+		throw new Error('boom happened');
+	}, {message: Object.freeze(/boom/y)});
+});
+
+test('matching starts at zero without changing the caller’s lastIndex', t => {
+	const pattern = /foo/g;
+	pattern.lastIndex = 1;
+	t.regex('foo', pattern);
+	t.is(pattern.lastIndex, 1);
+});
