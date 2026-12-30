@@ -37,6 +37,8 @@ Options:
       --no-worker-threads  Don't use worker threads                    [boolean]
       --node-arguments     Additional Node.js arguments for launching worker
                            processes (specify as a single string)       [string]
+      --prioritize         Only run the tests for the given source files (can be
+                           repeated)                                    [string]
   -s, --serial             Run tests serially                          [boolean]
   -t, --tap                Generate TAP output                         [boolean]
   -T, --timeout            Set global timeout (milliseconds or human-readable,
@@ -145,6 +147,22 @@ test.only('boo will run but not exclusively', t => {
 	t.pass();
 });
 ```
+
+## Prioritizing tests
+
+The `--prioritize` flag runs only the tests for the source files you name. For each source file, AVA finds its test counterpart by inserting the test suffix before the extension, e.g. `foo.js` becomes `foo.test.js`. The suffix comes from your `files` configuration (`.test` by default, `.spec` when your patterns use it).
+
+```console
+npx ava --prioritize src/foo.js
+```
+
+You can repeat the flag to prioritize several files at once:
+
+```console
+npx ava --prioritize src/foo.js --prioritize src/bar.js
+```
+
+AVA looks for the test file next to the source file, in a `test/` directory, and at the project root. If a source file has no test counterpart, AVA prints a warning and skips it instead of failing. Passing a test file directly also works — it runs as-is — as does passing a directory, which is expanded like any other pattern. The flag cannot be combined with test file patterns or the `debug` command. In watch mode it selects the initial set of tests to run.
 
 ## Running tests at specific line numbers
 
