@@ -39,3 +39,12 @@ test('additional files can be provided', async t => {
 	const result = await fixture(['foo.js', 'foo.ts', 'missing.js', '_helper.js', 'node_modules/test.js'], options);
 	t.snapshot(result.stats.passed);
 });
+
+test('files inside directories starting with a single underscore are not test files', async t => {
+	const options = {
+		cwd: resolveFixtureDirectory('underscore-directories'),
+	};
+
+	const result = await fixture([], options);
+	t.deepEqual(result.stats.passed.map(({file}) => file), ['__double__/test.js', 'test.js']);
+});
