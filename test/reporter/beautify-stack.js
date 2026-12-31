@@ -50,6 +50,16 @@ test('filters AVA internals by their actual location', t => {
 	t.regex(result[2], /unrelated .*\/other\/ava\/lib\/assert\.js:13:14/);
 });
 
+test('omits the error message preceding the first frame', t => {
+	t.deepEqual(beautifyStack([
+		'AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:',
+		'',
+		'  assert.ok(false)',
+		'',
+		'    at file:///other/example.js:1:2',
+	].join('\n')), ['file:///other/example.js:1:2']);
+});
+
 test('retains Promise frames while filtering Node internals', t => {
 	const result = beautifyStack([
 		'Error',
