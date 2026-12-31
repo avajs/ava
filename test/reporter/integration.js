@@ -6,10 +6,13 @@ import process from 'node:process';
 import {fileURLToPath} from 'node:url';
 import {stripVTControlCharacters} from 'node:util';
 
-import test from '@ava/test';
+import ava from '@ava/test';
 import {execaNode} from 'execa';
 
 import {available as watchAvailable} from '../../lib/watcher.js';
+
+// Each test spawns AVA workers; running them together can exhaust CI runners.
+const test = ava.serial;
 
 const cli = fileURLToPath(new URL('../../entrypoints/cli.js', import.meta.url));
 const fixture = fileURLToPath(new URL('../../test-tap/fixture/', import.meta.url));
@@ -78,7 +81,7 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 
 test('TAP retains attributed and unattributed stream output as comments', async t => {
 	const {stdout, stderr} = await run(['--tap', outputFixture], root);
-	t.true(stdout.startsWith('TAP version 13\n'), stdout);
+	t.true(stdout.replaceAll('\r\n', '\n').startsWith('TAP version 13\n'), stdout);
 	t.true(stdout.includes('first late output'), stdout);
 	t.true(stdout.includes('second output'), stdout);
 	t.true(stdout.includes('before hook'), stdout);
@@ -221,12 +224,17 @@ for (const watching of [false, true]) {
 		child.stdin.write('o');
 		child.stdin.write('t*interactive*\r');
 		await waitFor('--match=*interactive*');
-		child.kill('SIGINT');
+		if (process.platform === 'win32') {
+			child.stdin.write('\u{3}');
+		} else {
+			child.kill('SIGINT');
+		}
+
 		const result = await child;
 		t.is(result.exitCode, 1);
 		t.true(result.stderr.includes('worker output marker'));
 		t.is((result.stdout.match(/Resume with:/g) ?? []).length, 1);
-		const resume = result.stdout.split('\n').find(line => line.includes('Resume with:'));
+		const resume = result.stdout.replaceAll('\r\n', '\n').split('\n').find(line => line.includes('Resume with:'));
 		t.true(resume.includes('Resume with: pnpm exec ava'));
 		t.true(resume.includes('--match=\'*interactive*\''));
 		t.true(resume.includes('--verbose'));
@@ -318,7 +326,7 @@ test('interactive failure copying includes diagnostics and a runnable command', 
 	const command = 'pnpm exec ava --no-color test/reporter/fixtures/macro-source.js -- \'two words\'';
 	t.true(copied.startsWith(`# AVA failed tests\n\nBase path: \`${path.resolve(root)}\`.`), copied);
 	t.true(copied.includes(`Run this command from the base directory to rerun the test files below:\n\n\`\`\`sh\n${command}\n\`\`\``), copied);
-	t.is(copied.split('## `test/reporter/fixtures/macro-source.js`').length - 1, 1);
+	t.is(copied.split(`## \`${path.relative(root, macroSourceFixture)}\``).length - 1, 1);
 	t.true(copied.includes('#### Source\n\n```text\n'), copied);
 	t.true(copied.includes('#### Stack\n\n```text\n'), copied);
 	t.false(copied.includes('file:///'), copied);
@@ -327,7 +335,7 @@ test('interactive failure copying includes diagnostics and a runnable command', 
 	child.stdin.write('q');
 	const result = await child;
 	t.is(result.exitCode, 1, result.stdout);
-	const scrollback = result.stdout.split('\u{1B}[?1049l').at(-1);
+	const scrollback = result.stdout.replaceAll('\r\n', '\n').split('\u{1B}[?1049l').at(-1);
 	t.true(scrollback.includes('\nSummary\n'), scrollback);
 	t.true(scrollback.includes('\nFailed tests\n'), scrollback);
 });
@@ -353,7 +361,7 @@ test('redirected and TAP reports do not emit forced terminal hyperlinks', async 
 test('CI always prints verbose human-readable results', async t => {
 	const {stdout} = await run(['--no-verbose'], sortFixture, true);
 	t.true(stdout.includes('PASS should run first'));
-	t.true(stdout.split('\n').includes('PASS 3 passed'));
+	t.true(stdout.replaceAll('\r\n', '\n').split('\n').includes('PASS 3 passed'));
 	t.false(stdout.includes('✦'));
 });
 
@@ -364,7 +372,7 @@ test('configuration notice colors its path unless color is disabled', async t =>
 		const {stdout, stderr} = await execaNode(cli, ['--config', config, '--match=slow interactive test', ...noColor ? ['--no-color'] : []], { // eslint-disable-line no-await-in-loop
 			cwd: root, env: {AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '1'},
 		});
-		t.true(stripVTControlCharacters(stdout).startsWith('Notices\n'));
+		t.true(stripVTControlCharacters(stdout).replaceAll('\r\n', '\n').startsWith('Notices\n'));
 		t.is((stripVTControlCharacters(stdout).match(/Using configuration from/g) ?? []).length, 2);
 		t.false(stderr.includes('Using configuration from'));
 		t.true(stdout.includes(noColor ? `Using configuration from ${configPath}` : `Using configuration from \u{1B}[36m${configPath}\u{1B}[39m`));
@@ -393,7 +401,7 @@ for (const watching of [false, true]) {
 
 		child.stdin.write('q');
 		const result = await child;
-		const before = result.stdout.split('\u{1B}[?1049h', 1)[0];
+		const before = result.stdout.replaceAll('\r\n', '\n').split('\u{1B}[?1049h', 1)[0];
 		const after = result.stdout.split('\u{1B}[?1049l').at(-1);
 		t.is(result.exitCode, 0);
 		t.is((before.match(/Using configuration from/g) ?? []).length, 1);

@@ -34,7 +34,7 @@ class FakeStream {
 	}
 
 	get text() {
-		return this.chunks.join('');
+		return this.chunks.join('').replaceAll('\r\n', '\n');
 	}
 }
 
@@ -744,7 +744,7 @@ test('omits a repeated source location only when its excerpt is available', asyn
 	t.true(details.includes('2: throw new Error(\'failure\');'));
 	t.false(details.includes(`${sourceFile.href}:2:4`));
 	t.true(details.includes('caller (file:///example/other.js:8:1)'));
-	const missingSource = 'file:///example/unavailable.js';
+	const missingSource = pathToFileURL(path.join(directory, 'unavailable.js')).href;
 	const withoutExcerpt = plainOutput(reporter.formatResultDetails({
 		testFile: fileURLToPath(sourceFile),
 		err: {

@@ -108,7 +108,7 @@ test('prints notices safely around terminal progress without changing test count
 	const actions = [];
 	let output = '';
 	stream.on('data', chunk => {
-		output += chunk;
+		output += chunk.toString().replaceAll('\r\n', '\n');
 		actions.push('write');
 	});
 	stream.clearLine = () => {
@@ -141,7 +141,7 @@ test('groups consecutive notices and starts a new section after other output', t
 	const stream = new PassThrough();
 	let output = '';
 	stream.on('data', chunk => {
-		output += chunk;
+		output += chunk.toString().replaceAll('\r\n', '\n');
 	});
 	const reporter = new Reporter({
 		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream,
@@ -160,7 +160,7 @@ test('repeats current notices after each summary without marking them viewed', t
 	const stream = new PassThrough();
 	let output = '';
 	stream.on('data', chunk => {
-		output += chunk;
+		output += chunk.toString().replaceAll('\r\n', '\n');
 	});
 	const notices = new Notices();
 	const reporter = new Reporter({
@@ -193,7 +193,7 @@ test('prints notices before interaction and after the restored summary', t => {
 	const stream = new PassThrough();
 	let output = '';
 	stream.on('data', chunk => {
-		output += chunk;
+		output += chunk.toString().replaceAll('\r\n', '\n');
 	});
 	const notices = new Notices();
 	const reporter = new Reporter({
@@ -231,7 +231,7 @@ test('does not add another empty line before interaction when output is already 
 	const stream = new PassThrough();
 	let output = '';
 	stream.on('data', chunk => {
-		output += chunk;
+		output += chunk.toString().replaceAll('\r\n', '\n');
 	});
 	const reporter = new Reporter({
 		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream,
@@ -250,7 +250,7 @@ test('prints notices after the final summary when leaving during a run', t => {
 	const stream = new PassThrough();
 	let output = '';
 	stream.on('data', chunk => {
-		output += chunk;
+		output += chunk.toString().replaceAll('\r\n', '\n');
 	});
 	const notices = new Notices();
 	const reporter = new Reporter({

@@ -1,5 +1,7 @@
+import path from 'node:path';
 import process from 'node:process';
 import {Writable} from 'node:stream';
+import {pathToFileURL} from 'node:url';
 import {stripVTControlCharacters} from 'node:util';
 
 import test from '@ava/test';
@@ -19,7 +21,7 @@ class Output extends Writable {
 	}
 
 	_write(chunk, encoding, callback) { // eslint-disable-line unicorn/prefer-private-class-fields
-		this.output += chunk.toString();
+		this.output += chunk.toString().replaceAll('\r\n', '\n');
 		callback();
 	}
 
@@ -114,7 +116,7 @@ test.serial('links file headings and the failure index on a terminal', t => {
 	const {output, reporter} = setup({tty: true});
 	reporter.consumeStateChange(failed('/project/a.js', 'failing'));
 	reporter.endRun();
-	t.true(output.output.split('\u{1B}]8;;file:///project/a.js').length >= 3);
+	t.true(output.output.split(`\u{1B}]8;;${pathToFileURL('/project/a.js').href}`).length >= 3);
 	t.true(stripVTControlCharacters(output.output).includes('File: a.js'));
 	t.true(stripVTControlCharacters(output.output).includes('a.js › failing'));
 });
@@ -179,7 +181,7 @@ test('marks stale failures and unexpected passes in the compact index', t => {
 	const file = reporter.results.files.get('/project/nested/a.test.js');
 	file.stale = true;
 	reporter.endRun();
-	t.true(output.output.includes(`Failed tests\nnested/a.test.js ${figures.pointerSmall} unexpected [unexpected pass] (stale)`));
+	t.true(output.output.includes(`Failed tests\n${path.join('nested', 'a.test.js')} ${figures.pointerSmall} unexpected [unexpected pass] (stale)`));
 });
 
 test('verbose output groups successful hooks with their file without duplicating logs', t => {
@@ -256,12 +258,12 @@ test.serial('terminal progress keeps the latest result and clears the colored in
 	const {output, reporter} = setup({tty: true});
 	reporter.canInteract = true;
 	clock.tick(100);
-	t.true(output.output.includes(`Running tests\r\nPress ${chalk.cyan.bold('i')} for interactive mode`));
+	t.true(output.output.includes(`Running tests\nPress ${chalk.cyan.bold('i')} for interactive mode`));
 	reporter.consumeStateChange(passed('/project/a.js', 'completed'));
 	clock.tick(100);
 	const displayed = output.output.slice(output.output.lastIndexOf('⠙'));
 	t.regex(displayed, /completed/);
-	t.true(displayed.includes(`\r\nPress ${chalk.cyan.bold('i')} for interactive mode`));
+	t.true(displayed.includes(`\nPress ${chalk.cyan.bold('i')} for interactive mode`));
 	const previous = output.output.length;
 	clock.tick(400);
 	const repeatedFrames = output.output.slice(previous);

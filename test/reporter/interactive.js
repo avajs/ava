@@ -102,9 +102,10 @@ test.serial('links file rows and output headings without linking test output', t
 	failed.err.stack = `Error: failure\n    at ${stackUrl}:4:4`;
 	reporter.formatResultDetails = () => 'Stack\n› relative-stack.js:4:4\nLogs\n› unrelated.js:4:4';
 	screen.open();
-	t.true(output().includes('\u{1B}]8;;file:///one.js'));
+	const fileUrl = pathToFileURL('/one.js').href;
+	t.true(output().includes(`\u{1B}]8;;${fileUrl}`));
 	const heading = screen.outputLines().find(line => line.file === '/one.js' && !line.entry);
-	t.true(heading.text.includes('\u{1B}]8;;file:///one.js'));
+	t.true(heading.text.includes(`\u{1B}]8;;${fileUrl}`));
 	const details = screen.outputLines().filter(line => line.entry === failed).map(line => line.text).join('\n');
 	t.true(details.includes(`\u{1B}]8;;${stackUrl}\u{1B}\\relative-stack.js:4:4`));
 	t.false(details.includes('\u{1B}\\unrelated.js:4:4'));

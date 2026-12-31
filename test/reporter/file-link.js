@@ -34,7 +34,11 @@ test.serial('links absolute paths only on supported terminals, even without colo
 	t.is(stripVTControlCharacters(linked), 'test with # and spaces.js');
 	t.is(fileLink(file, 'name', {isTTY: false}), 'name');
 	t.is(fileLink('relative.js', 'name', tty), 'name');
-	t.is(fileLink('file://remote.invalid/path', 'name', tty), 'name');
+	const remote = 'file://remote.invalid/path';
+	t.is(fileLink(remote, 'name', tty), process.platform === 'win32'
+		? `\u{1B}]8;;${remote}\u{1B}\\name\u{1B}]8;;\u{1B}\\`
+		: 'name');
+	t.is(fileLink('file:///invalid%path', 'name', tty), 'name');
 	t.is(safePath('file\u{1B}[2J\u{7}name'), 'filename');
 
 	const truncated = cliTruncate(linked, 5);
