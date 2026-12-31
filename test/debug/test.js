@@ -279,7 +279,7 @@ test.serial('worker exit cancels an in-flight inspector release timer', async t 
 	t.teardown(() => session.disconnect('worker-exit'));
 	await session.listen('ws://127.0.0.1:1/target');
 	session.disconnect();
-	const releaseTimer = scheduled.getCalls().find(call => call.args[1] === 1000).returnValue;
+	const releaseTimer = scheduled.lastCall.returnValue;
 	t.false(cleared.calledWith(releaseTimer));
 	session.disconnect('worker-exit');
 	t.true(cleared.calledWith(releaseTimer));
@@ -306,6 +306,30 @@ test.serial('inspector closure waits for the release WebSocket close handshake',
 	connection.dispatchEvent(new Event('close'));
 	t.true(send.calledOnceWithExactly({type: 'debug-disconnect'}));
 	t.true(emit.calledWithMatch({type: 'debug-released'}));
+});
+
+test.serial('inspector release allows slower handshakes under test', async t => {
+	const connection = new EventTarget();
+	connection.send = sinon.spy();
+	connection.close = sinon.spy();
+	const constructor = sinon.stub(globalThis, 'WebSocket').callsFake(() => connection);
+	t.teardown(() => constructor.restore());
+	const signalError = sinon.spy();
+	const emit = sinon.spy();
+	const session = new DebugSession({emitStateChange: emit, sendToWorker() {}, signalError});
+	t.teardown(() => session.disconnect('worker-exit'));
+	await session.listen('ws://127.0.0.1:1/target');
+	const clock = sinon.useFakeTimers();
+	t.teardown(() => clock.restore());
+	session.continue();
+	clock.tick(2000);
+	t.false(signalError.called);
+	connection.dispatchEvent(new Event('open'));
+	connection.dispatchEvent(new MessageEvent('message', {data: '{"id":1,"result":{}}'}));
+	connection.dispatchEvent(new Event('close'));
+	t.true(emit.calledWithMatch({type: 'debug-continued'}));
+	clock.tick(10_000);
+	t.false(signalError.called);
 });
 
 test.serial('a failed release closes the worker without requesting unsafe inspector closure', async t => {
@@ -368,7 +392,7 @@ test.serial('test completion during manual continue waits for the release handsh
 
 test('forced API abort leaves no timer holding the process open', async t => {
 	const result = await execaNode(fileURLToPath(new URL('fixtures/abort.js', import.meta.url)));
-	t.true(Number(result.stdout) < 500, 'The one-second release timer must not delay process exit');
+	t.true(Number(result.stdout) < 500, 'The release timer must not delay process exit');
 	t.is(result.exitCode, 0);
 });
 
@@ -381,10 +405,16 @@ function observe(worker) {
 			listener();
 		}
 	});
-	const waitFor = type => new Promise(resolve => {
+	const waitFor = type => new Promise((resolve, reject) => {
 		const check = () => {
 			const record = records.find(candidate => candidate.type === type);
 			if (!record) {
+				const failure = records.find(candidate => ['internal-error', 'worker-failed', 'test-failed'].includes(candidate.type));
+				if (failure) {
+					listeners.delete(check);
+					reject(new Error(`Waiting for ${type}: ${JSON.stringify(failure)}`));
+				}
+
 				return;
 			}
 
@@ -821,11 +851,19 @@ test('run-specific debug disables timeout without mutating API defaults', async 
 test('API disconnect requested before worker startup is honored', async t => {
 	t.timeout(15_000);
 	const api = new Api({...options, workerThreads: false});
+	const errors = [];
+	api.on('run', ({data: {status}}) => {
+		status.on('stateChange', ({data}) => {
+			if (data.type === 'internal-error') {
+				errors.push(data.err);
+			}
+		});
+	});
 	const running = api.run({files: [file], runtimeOptions: {debug: {port: 0, gatewayPort: 0}}});
 	api.disconnectDebug();
 	const status = await running;
 	t.is(status.stats.passedTests, 2);
-	t.is(status.stats.internalErrors, 0);
+	t.is(status.stats.internalErrors, 0, JSON.stringify(errors));
 });
 
 test.serial('API abort while reserving a debug port terminates the worker', async t => {
