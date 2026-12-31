@@ -43,14 +43,13 @@ for (const workerThreads of [false, true]) {
 		};
 
 		await waitFor('✦ 1 passed');
-		await waitFor('r rerun');
 		output = '';
 		child.stdin.write('\u{1B}[Hd');
 		await waitFor('Waiting for debugger');
 		output = '';
 		child.stdin.write('c');
 		await waitFor('Debug run completed');
-		await waitFor('r rerun');
+		await waitFor('● watching');
 		child.stdin.write('q');
 		const result = await child;
 		t.is(result.exitCode, 0);
@@ -91,9 +90,7 @@ for (const [remote, workerThreads] of [[false, true], [true, true], [false, fals
 			}
 		};
 
-		await waitFor('✦');
-		output = '';
-		await waitFor('r rerun');
+		await waitFor('✦ 1 passed');
 		output = '';
 		child.stdin.write('\u{1B}[Hd');
 		await waitFor('Waiting for debugger');

@@ -11,7 +11,7 @@ test('prints results and interactive controls', withFixture('basic'), async (t, 
 			const text = stripVTControlCharacters(stdout);
 			t.regex(text, /AVA Results/);
 			t.regex(text, /\d+ passed/);
-			t.regex(text, /r rerun/);
+			t.regex(text, /q quit/);
 			t.notRegex(text, /Type `g` followed by enter/);
 			this.done();
 		},
@@ -62,7 +62,7 @@ test('can rerun tests', withFixture('basic'), async (t, fixture) => {
 test('can update snapshots', withFixture('basic'), async (t, fixture) => {
 	await fixture.watch({
 		async 1({process}) {
-			process.stdin.write('uy');
+			process.stdin.write('u\r');
 			const {mtimeMs} = await this.stat('test.js.snap');
 			return mtimeMs;
 		},
