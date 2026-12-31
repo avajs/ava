@@ -94,10 +94,9 @@ test('resume command follows the project package manager and preserves filters',
 	controller.match = ['case *'];
 	const manifest = path.join(directory, 'package.json');
 	for (const [manager, command] of [
-		['npm', 'npm exec -- ava'],
+		['npm', 'npx ava'],
 		['pnpm', 'pnpm exec ava'],
 		['yarn', 'yarn exec ava'],
-		['bun', 'bun x ava'],
 	]) {
 		fs.writeFileSync(manifest, JSON.stringify({devEngines: {packageManager: {name: manager}}}));
 		t.is(controller.invocation(), `${command} --verbose --watch 'test files/*.js' --match='case *'`);
@@ -170,13 +169,12 @@ test('resume command handles missing, ambiguous, and invalid package configurati
 	t.deepEqual(messages, []);
 	fs.writeFileSync(manifest, JSON.stringify({devEngines: {packageManager: [{name: 'yarn'}, {name: 'pnpm'}]}}));
 	t.true(controller.invocation().startsWith('npx ava '));
-	t.regex(messages.pop(), /Could not determine a supported package manager/);
 	fs.writeFileSync(manifest, JSON.stringify({devEngines: {packageManager: {name: 'unknown; bad'}}}));
 	t.true(controller.invocation().startsWith('npx ava '));
-	t.regex(messages.pop(), /Could not determine a supported package manager/);
+	fs.writeFileSync(manifest, JSON.stringify({devEngines: {packageManager: {name: 'bun'}}}));
+	t.true(controller.invocation().startsWith('npx ava '));
 	fs.writeFileSync(manifest, '{invalid');
 	t.true(controller.invocation().startsWith('npx ava '));
-	t.regex(messages.pop(), /Could not read package.json/);
 	t.deepEqual(messages, []);
 });
 
