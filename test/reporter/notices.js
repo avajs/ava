@@ -263,7 +263,7 @@ test('prints notices after the final summary when leaving during a run', t => {
 	const screen = new Interactive({
 		reporter, stdin: {}, stdout: stream, onAction() {},
 	});
-	screen.running = true;
+	screen.setRunning(true);
 	screen.captureOutput();
 	t.teardown(() => screen.restoreOutput());
 	screen.restoreOutput();

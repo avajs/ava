@@ -1,8 +1,10 @@
 import {Buffer} from 'node:buffer';
+import {EventEmitter} from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import {PassThrough} from 'node:stream';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {stripVTControlCharacters} from 'node:util';
 
@@ -14,7 +16,7 @@ import {configureEditorUrl} from '../../lib/reporter/file-link.js';
 import Interactive from '../../lib/reporter/interactive.js';
 import Reporter from '../../lib/reporter/reporter.js';
 
-class FakeStream {
+class FakeStream extends EventEmitter {
 	isTTY = false;
 	columns = 80;
 	chunks = [];
@@ -457,7 +459,8 @@ test('interactive views preserve logged hooks and file diagnostic messages', t =
 	}
 
 	t.true(screen.outputLines().some(line => line.entry?.type === 'process-exit' && line.text.includes('user code')));
-	screen.query = 'non-zero exit code: 42';
+	screen.handleKey('/', {});
+	screen.handleKey('non-zero exit code: 42', {});
 	t.true(screen.searchMatches().some(index => screen.items()[index].entry?.nonZeroExitCode === 42));
 });
 
@@ -496,7 +499,7 @@ test('closing interactive mode restores current watch results and resumes inline
 	});
 	status.emit({type: 'stats', stats: runStats});
 	status.emit(passed('a.js', 'repeated', ['new log']));
-	screen.running = true;
+	screen.setRunning(true);
 	reporter.lastLineIsEmpty = true;
 	reporter.lastOutputWasNotice = true;
 	screen.restoreOutput();
@@ -673,16 +676,19 @@ test.serial('excerpt lines link to their actual line in regular and interactive 
 	t.false(redirected.includes('\u{1B}]8;'));
 	reporter.linkStream = output;
 	reporter.results.files.set(sourceFile, {finished: true, entries: [event]});
+	const stdin = new PassThrough();
+	stdin.setRawMode = () => {};
 	const screen = new Interactive({
-		reporter, stdin: {}, stdout: output, onAction() {},
+		reporter, stdin, stdout: output, onAction() {},
 	});
 	const lines = screen.outputLines().filter(line => line.entry === event).map(line => line.text);
 	t.is(lines.filter(line => line.includes(target(1))).length, 1);
 	t.is(lines.filter(line => line.includes(target(2))).length, 1);
 	t.is(lines.filter(line => line.includes(target(3))).length, 1);
-	screen.expanded.add(sourceFile);
-	screen.expanded.add(event);
-	screen.isOpen = true;
+	screen.handleKey('', {name: 'down'});
+	screen.handleKey('', {name: 'right'});
+	screen.open();
+	t.teardown(() => screen.close());
 	screen.render();
 	const tree = screen.screenLines.join('\n');
 	t.true(tree.includes(target(1)));

@@ -16,7 +16,7 @@ import Reporter from '../../lib/reporter/reporter.js';
 import ResultModel from '../../lib/reporter/result-model.js';
 import RunController from '../../lib/reporter/run-controller.js';
 
-function setup() {
+function setup(options = {}) {
 	const reporter = {
 		results: new ResultModel(), reportStream: new PassThrough(),
 		relativeFile: file => file.slice('/project/'.length), formatResultDetails: () => '',
@@ -37,11 +37,14 @@ function setup() {
 		stdin.isRaw = raw;
 	};
 
-	const filter = [{pattern: 'one.js'}];
+	const filter = options.filter ?? [{pattern: 'one.js'}];
+	const api = {};
 	const controller = new RunController({
-		api: {}, reporter, filter, match: ['alpha'], projectDir: '/project', stdin,
+		api, reporter, filter, match: ['alpha'], projectDir: '/project', stdin, ...options,
 	});
-	return {controller, reporter, filter};
+	return {
+		controller, reporter, filter, api, stdin, stdout: reporter.reportStream,
+	};
 }
 
 test('clearing results discards worker output awaiting terminal restoration', t => {
@@ -85,13 +88,11 @@ test('run all and selection override filters only for that run', t => {
 test('resume command follows the project package manager and preserves filters', t => {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ava-resume-'));
 	t.teardown(() => fs.rmSync(directory, {recursive: true, force: true}));
-	const {controller} = setup();
-	controller.projectDir = directory;
-	controller.cwd = directory;
-	controller.watching = true;
-	controller.invocationOptions = ['--verbose', '--watch'];
-	controller.filter = [{pattern: 'test files/*.js'}];
-	controller.match = ['case *'];
+	const {controller} = setup({
+		projectDir: directory, invocationOptions: ['--verbose', '--watch'],
+		filter: [{pattern: 'test files/*.js'}], match: ['case *'],
+	});
+	controller.setWatching(true);
 	const manifest = path.join(directory, 'package.json');
 	for (const [manager, command] of [
 		['npm', 'npx ava'],
@@ -107,10 +108,12 @@ test('resume command follows the project package manager and preserves filters',
 });
 
 test('resume command quotes only shell-sensitive arguments', t => {
-	const {controller} = setup();
-	controller.invocationOptions = ['--verbose', '--concurrency=2', '--require=some file.js', '--node-arguments=$HOME', '--config=it\'s'];
-	controller.filter = [{pattern: 'test/file.js', lineNumbers: [10]}, {pattern: 'test/*.js'}, {pattern: '$(printf injected)'}, {pattern: '=file.js'}];
-	controller.match = ['alpha', 'test case', '', '!slow'];
+	const invocationOptions = ['--verbose', '--concurrency=2', '--require=some file.js', '--node-arguments=$HOME', '--config=it\'s'];
+	const {controller} = setup({
+		invocationOptions,
+		filter: [{pattern: 'test/file.js', lineNumbers: [10]}, {pattern: 'test/*.js'}, {pattern: '$(printf injected)'}, {pattern: '=file.js'}],
+		match: ['alpha', 'test case', '', '!slow'],
+	});
 	const invocation = controller.invocation();
 	t.is(invocation, [
 		'npx ava --verbose --concurrency=2',
@@ -125,7 +128,7 @@ test('resume command quotes only shell-sensitive arguments', t => {
 	const arguments_ = invocation.slice('npx ava '.length);
 	const output = childProcess.execFileSync('/bin/sh', ['-c', String.raw`set -- ${arguments_}; printf '%s\0' "$@"`], {encoding: 'utf8'});
 	t.deepEqual(output.split('\0').slice(0, -1), [
-		...controller.invocationOptions,
+		...invocationOptions,
 		'test/file.js:10',
 		'test/*.js',
 		'$(printf injected)',
@@ -138,11 +141,12 @@ test('resume command quotes only shell-sensitive arguments', t => {
 });
 
 test('resume command rebases filters and retains worker arguments and options', t => {
-	const {controller} = setup();
-	controller.cwd = '/project/subdir';
-	controller.invocationOptions = ['--verbose', '--no-worker-threads', '--config=some config.js'];
-	controller.filter = [{pattern: 'tests/*.js'}, {pattern: '!tests/slow*.js'}];
-	controller.workerArgv = ['two words', '', '--option', 'it\'s', '$HOME'];
+	const {controller} = setup({
+		cwd: '/project/subdir',
+		invocationOptions: ['--verbose', '--no-worker-threads', '--config=some config.js'],
+		filter: [{pattern: 'tests/*.js'}, {pattern: '!tests/slow*.js'}],
+		workerArgv: ['two words', '', '--option', 'it\'s', '$HOME'],
+	});
 	t.is(controller.invocation(), [
 		'npx ava --verbose --no-worker-threads \'--config=some config.js\'',
 		'\'../tests/*.js\' \'!../tests/slow*.js\'',
@@ -154,13 +158,12 @@ test('resume command rebases filters and retains worker arguments and options', 
 test('resume command handles missing, ambiguous, and invalid package configuration', t => {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ava-resume-'));
 	t.teardown(() => fs.rmSync(directory, {recursive: true, force: true}));
-	const {controller, reporter} = setup();
+	const {controller, reporter} = setup({projectDir: directory});
 	const messages = [];
 	reporter.writeLine = message => {
 		messages.push(message);
 	};
 
-	controller.projectDir = directory;
 	const manifest = path.join(directory, 'package.json');
 	t.true(controller.invocation().startsWith('npx ava '));
 	t.deepEqual(messages, []);
@@ -180,20 +183,20 @@ test('resume command handles missing, ambiguous, and invalid package configurati
 
 test('coalesces changes and retains run-all priority', t => {
 	const {controller} = setup();
-	controller.running = true;
+	controller.setRunning(true);
 	controller.dispatch({type: 'rerun'});
-	t.is(controller.pending, undefined);
+	t.is(controller.takePending(), undefined);
 	controller.dispatch({type: 'run-all'});
 	controller.dispatch({type: 'title-filter', value: '\'beta*\' \'!gamma\''});
-	t.is(controller.pending.type, 'run-all');
 	t.deepEqual(controller.match, ['beta*', '!gamma']);
 	controller.dispatch({type: 'update-snapshots'});
-	t.is(controller.pending.type, 'run-all');
+	t.is(controller.takePending().type, 'run-all');
+	t.is(controller.takePending(), undefined);
 });
 
 test('reports which action is unavailable during a run', t => {
 	const {controller} = setup();
-	controller.running = true;
+	controller.setRunning(true);
 	for (const [type, message] of [
 		['rerun-failures', 'Rerunning failures is available after this run'],
 		['update-snapshots', 'Updating snapshots is available after this run'],
@@ -207,19 +210,19 @@ test('reports which action is unavailable during a run', t => {
 });
 
 test('requests a terminal clipboard copy of the debugger PID', t => {
-	const {controller} = setup();
+	const {controller, stdout} = setup();
 	const chunks = [];
-	controller.stdout.on('data', chunk => {
+	stdout.on('data', chunk => {
 		chunks.push(chunk.toString());
 	});
-	controller.stdout.isTTY = true;
+	stdout.isTTY = true;
 	const inspectorUrl = 'ws://127.0.0.1:1234/test-target';
 	controller.observe({type: 'debug-listening', inspectorUrl, pid: 12_345});
 	t.is(chunks.join(''), `\u{1B}]52;c;${Buffer.from('12345').toString('base64')}\u{7}`);
 	t.true(controller.screen.debugClipboardRequested);
 	controller.observe({type: 'debug-disconnected'});
 	t.false(controller.screen.debugClipboardRequested);
-	controller.stdout.isTTY = false;
+	stdout.isTTY = false;
 	controller.observe({type: 'debug-listening', inspectorUrl});
 	t.is(chunks.length, 1);
 	t.false(controller.screen.debugClipboardRequested);
@@ -230,16 +233,18 @@ test.serial('copies complete selected results and all failures with a rerun invo
 	setChalk({level: 1});
 	t.teardown(() => setChalk({level: colorLevel}));
 
-	const {controller, reporter} = setup();
+	const {controller, reporter, stdout} = setup({
+		cwd: '/project/subdir',
+		invocationOptions: ['--interactive', '--watch', '--verbose', '--no-worker-threads'],
+		workerArgv: ['two words', '--worker-option'],
+	});
 	const renderer = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: controller.stdout, stdStream: controller.stdout,
+		extensions: ['js'], projectDir: '/project', reportStream: stdout, stdStream: stdout,
 	});
 	reporter.formatResultComponents = entry => renderer.formatResultComponents(entry);
-	controller.stdout.isTTY = true;
-	controller.invocationOptions = ['--interactive', '--watch', '--verbose', '--no-worker-threads'];
-	controller.workerArgv = ['two words', '--worker-option'];
-	controller.watching = true;
-	controller.running = true;
+	stdout.isTTY = true;
+	controller.setWatching(true);
+	controller.setRunning(true);
 	const first = {
 		type: 'test-failed', testFile: '/project/one.js', title: 'first', logs: ['useful log\u{1B}[2J'],
 		output: [{label: 'worker', chunk: Buffer.from('worker output')}],
@@ -262,7 +267,7 @@ test.serial('copies complete selected results and all failures with a rerun invo
 	reporter.results.files.set('/project/one.js', {entries: [first, passed, unexpected]});
 	reporter.results.files.set('/project/two.js', {entries: [second]});
 	const chunks = [];
-	controller.stdout.on('data', chunk => {
+	stdout.on('data', chunk => {
 		chunks.push(chunk.toString());
 	});
 	const copied = () => {
@@ -283,24 +288,24 @@ test.serial('copies complete selected results and all failures with a rerun invo
 	t.true(copied().includes('#### Assertion failed: `t.deepEqual()`'));
 	t.true(copied().includes('#### Difference\n\n(- actual, + expected)\n\n```diff\n- one\n+ two\n```'));
 	t.true(copied().includes('#### Source\n\n```text\n'));
-	const stackPath = path.relative(controller.projectDir, path.resolve('failing.test.js'));
+	const stackPath = path.relative('/project', path.resolve('failing.test.js'));
 	t.true(copied().includes(`#### Stack\n\n\`\`\`text\n${stackPath}:4:4\n\`\`\``));
 	t.false(copied().includes('›'));
 	t.false(copied().includes('file://failing.test.js'));
 	t.false(copied().includes('\u{1B}'));
 	t.false(copied().includes('passed'));
-	t.true(copied().includes('npx ava --verbose --no-worker-threads one.js -- \'two words\' --worker-option'));
+	t.true(copied().includes('npx ava --verbose --no-worker-threads ../one.js -- \'two words\' --worker-option'));
 	t.false(copied().includes('--interactive'));
 	t.false(copied().includes('--watch'));
 	t.false(copied().includes('--match'));
-	t.is(controller.pending, undefined);
+	t.is(controller.takePending(), undefined);
 	chunks.length = 0;
 	controller.dispatch({type: 'copy-failures'});
 	t.true(copied().startsWith('# AVA failed tests\n'));
 	t.true(copied().includes('## `two.js`\n\n### setup [stale]'));
 	t.true(copied().includes('**Result:** hook failed'));
 	t.true(copied().includes('**Result:** test failed (unexpected pass)'));
-	t.true(copied().includes('one.js two.js --'));
+	t.true(copied().includes('../one.js ../two.js --'));
 	t.false(copied().includes('passed'));
 	t.is(controller.screen.message, 'Clipboard copy requested (terminal support required)');
 	chunks.length = 0;
@@ -309,7 +314,6 @@ test.serial('copies complete selected results and all failures with a rerun invo
 	t.true(copied().includes('### passed\n\n**Result:** test passed'));
 	t.is(copied().split('## `one.js`').length - 1, 1);
 	chunks.length = 0;
-	controller.cwd = '/project/subdir';
 	controller.dispatch({type: 'copy-selection', file: '/project/one.js', entry: passed});
 	t.true(copied().startsWith('# AVA passed test\n'));
 	t.true(copied().includes('Run this command from `/project/subdir` to rerun the test files below:'));
@@ -317,13 +321,11 @@ test.serial('copies complete selected results and all failures with a rerun invo
 });
 
 test('copied native stacks use the stated project base even without an excerpt', t => {
-	const {controller, reporter} = setup();
 	const projectDir = process.cwd();
-	controller.projectDir = projectDir;
-	controller.cwd = projectDir;
-	controller.stdout.isTTY = true;
+	const {controller, reporter, stdout} = setup({projectDir});
+	stdout.isTTY = true;
 	const renderer = new Reporter({
-		extensions: ['js'], projectDir, reportStream: controller.stdout, stdStream: controller.stdout,
+		extensions: ['js'], projectDir, reportStream: stdout, stdStream: stdout,
 	});
 	reporter.relativeFile = file => path.relative(projectDir, file);
 	reporter.formatResultComponents = entry => renderer.formatResultComponents(entry);
@@ -338,7 +340,7 @@ test('copied native stacks use the stated project base even without an excerpt',
 		}],
 	});
 	const chunks = [];
-	controller.stdout.on('data', chunk => {
+	stdout.on('data', chunk => {
 		chunks.push(chunk.toString());
 	});
 	controller.dispatch({type: 'copy-failures'});
@@ -349,8 +351,8 @@ test('copied native stacks use the stated project base even without an excerpt',
 });
 
 test('Markdown copies contain backticks and embedded markup safely', t => {
-	const {controller, reporter} = setup();
-	controller.stdout.isTTY = true;
+	const {controller, reporter, stdout} = setup({workerArgv: ['`````']});
+	stdout.isTTY = true;
 	const entry = {type: 'test-failed', title: '`test`\n# heading'};
 	const file = '/project/`one`.js';
 	reporter.results.files.set(file, {entries: [entry]});
@@ -358,9 +360,8 @@ test('Markdown copies contain backticks and embedded markup safely', t => {
 		{heading: 'Logs *important*', text: '```\n# Not a heading\n````\n\u{1B}[31mcolored\u{1B}[0m'},
 		{heading: 'Assertion failed', assertion: '`assert`', text: 'message'},
 	];
-	controller.workerArgv = ['`````'];
 	const chunks = [];
-	controller.stdout.on('data', chunk => {
+	stdout.on('data', chunk => {
 		chunks.push(chunk.toString());
 	});
 	controller.dispatch({type: 'copy-failures'});
@@ -377,30 +378,28 @@ test('Markdown copies contain backticks and embedded markup safely', t => {
 });
 
 test('copying reports missing results or terminal support without queueing work', t => {
-	const {controller} = setup();
+	const {controller, stdout} = setup();
 	controller.dispatch({type: 'copy-failures'});
 	t.regex(controller.screen.message, /requires a terminal/);
-	controller.stdout.isTTY = true;
+	stdout.isTTY = true;
 	controller.dispatch({type: 'copy-failures'});
 	t.is(controller.screen.message, 'No failures to copy');
 	controller.dispatch({type: 'copy-selection'});
 	t.regex(controller.screen.message, /Select a test/);
-	t.is(controller.pending, undefined);
+	t.is(controller.takePending(), undefined);
 });
 test('continues a debug run without claiming that a debugger attached', t => {
-	const {controller} = setup();
+	const {controller, api} = setup();
 	let continuations = 0;
-	controller.api.continueDebug = () => {
+	api.continueDebug = () => {
 		continuations++;
 	};
 
-	controller.screen.debugOffset = 5;
 	controller.observe({
 		type: 'debug-listening', inspectorUrl: 'ws://127.0.0.1:9229/target', pid: 12_345, pidAttach: true, title: 'AVA: example test',
 	});
 	t.is(controller.screen.debugPid, 12_345);
 	t.is(controller.screen.debugTitle, 'AVA: example test');
-	t.is(controller.screen.debugOffset, 0);
 	t.true(controller.screen.debugPidAttach);
 	controller.dispatch({type: 'continue-debug'});
 	t.is(continuations, 1);
@@ -415,9 +414,9 @@ test('continues a debug run without claiming that a debugger attached', t => {
 });
 
 test('debug transitions fully repaint after native inspector output', t => {
-	const {controller} = setup();
+	const {controller, stdout} = setup();
 	const chunks = [];
-	controller.stdout.on('data', chunk => {
+	stdout.on('data', chunk => {
 		chunks.push(chunk.toString());
 	});
 	controller.screen.open();
@@ -439,8 +438,9 @@ test.serial('opens Chrome explicitly and reports launch failures', t => {
 	const execFile = sinon.stub(childProcess, 'execFile');
 	t.teardown(() => execFile.restore());
 	const {controller} = setup();
-	controller.debugging = true;
-	controller.screen.canOpenChrome = true;
+	controller.observe({type: 'debug-listening', inspectorUrl: 'ws://127.0.0.1:9229/target'});
+	const capability = sinon.stub(controller.screen, 'canOpenChrome').get(() => true);
+	t.teardown(() => capability.restore());
 	controller.dispatch({type: 'open-chrome'});
 	t.is(controller.screen.message, 'Opening Chrome');
 	t.deepEqual(execFile.firstCall.args.slice(0, 2), ['open', ['-a', 'Google Chrome', 'chrome://inspect/#devices']]);
@@ -459,13 +459,13 @@ test('clear removes results and output, not filters or pending execution', t => 
 	t.is(reporter.results.files.size, 0);
 	t.deepEqual(reporter.results.output, []);
 	t.deepEqual(controller.filter, filter);
-	t.is(controller.pending, undefined);
+	t.is(controller.takePending(), undefined);
 });
 
 test('quitting watching drops queued work without aborting an active run', t => {
 	const {controller} = setup();
-	controller.running = true;
-	controller.watching = true;
+	controller.setRunning(true);
+	controller.setWatching(true);
 	let isStopped = false;
 	controller.onQuitWatch = () => {
 		isStopped = true;
@@ -476,14 +476,14 @@ test('quitting watching drops queued work without aborting an active run', t => 
 	t.true(isStopped);
 	t.false(controller.watching);
 	t.false(controller.closed);
-	t.is(controller.pending, undefined);
+	t.is(controller.takePending(), undefined);
 });
 
 test('search uses editable glob and title filters', t => {
-	const {controller} = setup();
-	controller.reporter.results.files.set('/project/one.js', {entries: [{title: 'beta'}]});
+	const {controller, reporter} = setup();
+	reporter.results.files.set('/project/one.js', {entries: [{title: 'beta'}]});
 	t.false(controller.matches('/project/one.js'));
-	controller.reporter.results.files.get('/project/one.js').entries.push({title: 'alpha'});
+	reporter.results.files.get('/project/one.js').entries.push({title: 'alpha'});
 	t.true(controller.matches('/project/one.js'));
 	t.true(controller.matches('/project/one.js', {title: 'alpha'}));
 	t.false(controller.matches('/project/two.js', {title: 'alpha'}));
@@ -493,66 +493,68 @@ test('search uses editable glob and title filters', t => {
 });
 
 test('filter editors show current patterns and clear only the selected filter', t => {
-	const {controller} = setup();
+	const {controller, stdin} = setup({
+		filter: [{pattern: 'dir/it\'s a.test.js', lineNumbers: [2, 7]}, {pattern: '**/*.js', lineNumbers: null}],
+		match: ['it\'s a test', '!other*'],
+	});
 	const {screen} = controller;
-	t.is(screen.filterInputs['file-filter'], 'one.js');
-	t.is(screen.filterInputs['title-filter'], 'alpha');
-	controller.filter = [{pattern: 'dir/it\'s a.test.js', lineNumbers: [2, 7]}, {pattern: '**/*.js', lineNumbers: null}];
-	controller.match = ['it\'s a test', '!other*'];
-	controller.updateFilters();
+	t.is(screen.filterInputs['file-filter'], String.raw`'dir/it'\''s a.test.js:2,7' **/*.js`);
+	t.is(screen.filterInputs['title-filter'], String.raw`'it'\''s a test' !other*`);
 	controller.open();
 	t.teardown(() => screen.close());
-	screen.onKeypress('p', {});
+	stdin.emit('keypress', 'p', {});
 	t.true(screen.screenLines.some(line => stripVTControlCharacters(line).startsWith('File patterns (empty clears): ')));
 	t.true(stripVTControlCharacters(screen.commandLine(100)).includes('Ctrl+u empty input'));
-	screen.onKeypress('', {name: 'return'});
+	stdin.emit('keypress', '', {name: 'return'});
 	t.deepEqual(controller.filter, [{pattern: 'dir/it\'s a.test.js', lineNumbers: [2, 7]}, {pattern: '**/*.js', lineNumbers: null}]);
-	screen.onKeypress('t', {});
-	screen.onKeypress('', {name: 'return'});
+	stdin.emit('keypress', 't', {});
+	stdin.emit('keypress', '', {name: 'return'});
 	t.deepEqual(controller.match, ['it\'s a test', '!other*']);
-	screen.onKeypress('p', {});
-	screen.onKeypress('', {name: 'u', ctrl: true});
+	stdin.emit('keypress', 'p', {});
+	stdin.emit('keypress', '', {name: 'u', ctrl: true});
 	t.is(screen.input, '');
 	t.true(stripVTControlCharacters(screen.commandLine(100)).includes('Enter clear filter'));
-	screen.onKeypress('', {name: 'return'});
+	stdin.emit('keypress', '', {name: 'return'});
 	t.deepEqual(controller.filter, []);
 	t.deepEqual(controller.match, ['it\'s a test', '!other*']);
-	screen.onKeypress('t', {});
-	screen.onKeypress('', {name: 'u', ctrl: true});
-	screen.onKeypress('', {name: 'escape'});
+	stdin.emit('keypress', 't', {});
+	stdin.emit('keypress', '', {name: 'u', ctrl: true});
+	stdin.emit('keypress', '', {name: 'escape'});
 	t.deepEqual(controller.match, ['it\'s a test', '!other*']);
-	screen.onKeypress('t', {});
-	screen.onKeypress('', {name: 'u', ctrl: true});
-	screen.onKeypress('', {name: 'return'});
+	stdin.emit('keypress', 't', {});
+	stdin.emit('keypress', '', {name: 'u', ctrl: true});
+	stdin.emit('keypress', '', {name: 'return'});
 	t.deepEqual(controller.match, []);
-	t.is(controller.pending.type, 'rerun');
+	t.is(controller.takePending().type, 'rerun');
 });
 
 test('restores input and releases lifecycle handlers even if output replay fails', t => {
-	const {controller, reporter} = setup();
+	const {controller, reporter, stdin} = setup();
 	const {close} = controller.screen;
+	const signalListeners = process.listeners('SIGINT');
+	const exitListeners = process.listeners('exit');
 	t.teardown(() => {
 		controller.screen.close = close;
 		controller.close();
 	});
 
 	controller.start();
-	t.true(controller.stdin.isRaw);
+	t.true(stdin.isRaw);
 	controller.screen.close = () => {
 		throw new Error('Cannot replay output');
 	};
 
 	t.throws(() => controller.close(), {message: 'Cannot replay output'});
-	t.false(controller.stdin.isRaw);
-	t.false(controller.stdin.readableFlowing);
+	t.false(stdin.isRaw);
+	t.false(stdin.readableFlowing);
 	t.false(reporter.canInteract);
-	t.false(process.listeners('SIGINT').includes(controller.onSignal));
-	t.false(process.listeners('exit').includes(controller.onExit));
+	t.deepEqual(process.listeners('SIGINT'), signalListeners);
+	t.deepEqual(process.listeners('exit'), exitListeners);
 });
 
 test('watch toggles leave the screen and active run intact, and debug toggles disconnect', t => {
-	const {controller} = setup();
-	controller.running = true;
+	const {controller, api, reporter} = setup();
+	controller.setRunning(true);
 	controller.open();
 	t.teardown(() => controller.screen.close());
 	let starts = 0;
@@ -566,21 +568,25 @@ test('watch toggles leave the screen and active run intact, and debug toggles di
 		stops++;
 	};
 
-	controller.onDisconnect = () => {
+	api.disconnectDebug = () => {
 		disconnects++;
 	};
 
 	controller.dispatch({type: 'watch'});
+	t.true(controller.watching);
+	t.true(controller.screen.watching);
+	t.true(reporter.watching);
 	controller.dispatch({type: 'watch'});
 	t.is(starts, 1);
 	t.is(stops, 1);
 	t.false(controller.watching);
+	t.false(controller.screen.watching);
+	t.false(reporter.watching);
 	t.true(controller.screen.isOpen);
 	t.true(controller.running);
 	t.false(controller.closed);
-	controller.debugging = true;
-	controller.screen.debugging = true;
+	controller.observe({type: 'debug-listening', inspectorUrl: 'ws://127.0.0.1:9229/target'});
 	controller.screen.handleKey('d', {});
 	t.is(disconnects, 1);
-	t.is(controller.pending, undefined);
+	t.is(controller.takePending(), undefined);
 });
