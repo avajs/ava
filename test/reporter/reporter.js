@@ -330,7 +330,6 @@ test('reports pending tests and their logs on timeout and interruption', t => {
 test('formats error details without changing reporter output state', t => {
 	const {output, reporter} = setup();
 	const before = output.text;
-	const {lastLineIsEmpty} = reporter;
 	const details = reporter.formatResultDetails({
 		logs: ['context'],
 		err: {
@@ -348,7 +347,8 @@ test('formats error details without changing reporter output state', t => {
 	});
 	t.snapshot(plainOutput(details), {formatAsCodeBlock: 'text'});
 	t.is(output.text, before);
-	t.is(reporter.lastLineIsEmpty, lastLineIsEmpty);
+	reporter.ensureEmptyLine();
+	t.is(output.text, before);
 });
 
 test('inline and interactive output share file, result and status formatting', t => {
@@ -500,8 +500,9 @@ test('closing interactive mode restores current watch results and resumes inline
 	status.emit({type: 'stats', stats: runStats});
 	status.emit(passed('a.js', 'repeated', ['new log']));
 	screen.setRunning(true);
-	reporter.lastLineIsEmpty = true;
-	reporter.lastOutputWasNotice = true;
+	reporter.writeNotice({
+		id: 'before', source: 'ava', level: 'info', message: 'Before restoration', scope: {type: 'session'},
+	});
 	screen.restoreOutput();
 	const restored = stripVTControlCharacters(output.text);
 	t.true(restored.includes('new log'));
@@ -509,8 +510,13 @@ test('closing interactive mode restores current watch results and resumes inline
 	t.true(restored.includes('untouched ~ stale'));
 	t.true(restored.includes('2 passed (1 stale)'));
 	t.is(reporter.reportStream, output);
-	t.true(reporter.lastLineIsEmpty);
-	t.false(reporter.lastOutputWasNotice);
+	const beforeNotice = output.text;
+	reporter.ensureEmptyLine();
+	t.is(output.text, beforeNotice);
+	reporter.writeNotice({
+		id: 'after', source: 'ava', level: 'info', message: 'After restoration', scope: {type: 'session'},
+	});
+	t.true(plainOutput(output.text.slice(beforeNotice.length)).startsWith('Notices\n'));
 
 	status.emit(passed('a.js', 'later result'));
 	status.emit({type: 'worker-finished', testFile: file('a.js')});

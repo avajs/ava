@@ -18,37 +18,25 @@ import ResultModel, {outputTailLimit} from '../../lib/reporter/result-model.js';
 function setup({matchesFilter} = {}) {
 	const pass = {type: 'test-passed', title: 'alpha'};
 	const fail = {type: 'test-failed', title: 'beta', err: {message: 'failure'}};
-	const reporter = {
-		results: {
-			files: new Map([
-				['/one.js', {finished: true, entries: [pass, fail]}],
-				['/two.js', {finished: true, stale: true, entries: [{type: 'test-passed', title: 'gamma'}]}],
-			]),
-			unattributedOutput: [],
-		},
-		relativeFile: file => file.slice(1),
-		filePath: (file, style = value => value) => style(file.slice(1)),
-		formatResultDetails: () => Array.from({length: 20}, (_, index) => `detail ${index}`).join('\n'),
-		formatResultLines(entry, shouldPrefixFile, onComponent) {
-			const formatter = {
-				...this,
-				formatDiagnosticMessage: Reporter.prototype.formatDiagnosticMessage,
-				formatResultTitle: Reporter.prototype.formatResultTitle,
-				formatResultDetails: event => event.err || event.logs?.length || event.output?.length || event.stack
-					? this.formatResultDetails(event)
-					: '',
-			};
-			return Reporter.prototype.formatResultLines.call(formatter, entry, shouldPrefixFile, onComponent);
-		},
-		formatFileResults: Reporter.prototype.formatFileResults,
-		formatUnattributedOutput: Reporter.prototype.formatUnattributedOutput,
-		lastLineIsEmpty: true,
-		writeLine: Reporter.prototype.writeLine,
-		ensureEmptyLine: Reporter.prototype.ensureEmptyLine,
-		writeSummary: Reporter.prototype.writeSummary,
-		writeFailureIndex: Reporter.prototype.writeFailureIndex,
-		writeNotices: Reporter.prototype.writeNotices,
+	const reportStream = new PassThrough();
+	reportStream.isTTY = true;
+	const reporter = new Reporter({
+		extensions: ['js'], projectDir: '/', reportStream, stdStream: new PassThrough(), notices: new Notices(), ci: false,
+	});
+	reporter.results = {
+		files: new Map([
+			['/one.js', {finished: true, entries: [pass, fail]}],
+			['/two.js', {finished: true, stale: true, entries: [{type: 'test-passed', title: 'gamma'}]}],
+		]),
+		unattributedOutput: [],
 	};
+	reporter.relativeFile = file => file.slice(1);
+	reporter.filePath = (file, style = value => value) => style(file.slice(1));
+	reporter.formatResultDetails = () => Array.from({length: 20}, (_, index) => `detail ${index}`).join('\n');
+	const formatResultLines = reporter.formatResultLines.bind(reporter);
+	reporter.formatResultLines = (entry, shouldPrefixFile, onComponent) => entry.err || entry.logs?.length || entry.output?.length || entry.stack
+		? formatResultLines(entry, shouldPrefixFile, onComponent)
+		: [reporter.formatResultTitle(entry, shouldPrefixFile)];
 	const stdin = new PassThrough();
 	stdin.isRaw = false;
 	stdin.setRawMode = raw => {
@@ -1437,7 +1425,6 @@ test('monitoring colors supplied paths without retaining unsafe terminal control
 test('notice indicator clears on review while notices remain available', t => {
 	const {screen, stdout, reporter} = setup();
 	stdout.rows = 24;
-	reporter.notices = new Notices();
 	const stop = reporter.notices.subscribe(() => screen.noticesChanged());
 	t.teardown(stop);
 	reporter.notices.startRun(1);
@@ -1499,7 +1486,6 @@ test('notice indicator clears on review while notices remain available', t => {
 test('result search excludes notices while their dedicated view remains available', t => {
 	const {screen, stdout, reporter} = setup();
 	stdout.rows = 24;
-	reporter.notices = new Notices();
 	reporter.notices.publish({
 		id: 'service', source: 'sample', level: 'info', message: 'Unexpected message',
 	});
@@ -1525,7 +1511,6 @@ test('result search excludes notices while their dedicated view remains availabl
 
 test('notices arriving during result search do not change matches or selection', t => {
 	const {screen, reporter} = setup();
-	reporter.notices = new Notices();
 	const stop = reporter.notices.subscribe(() => screen.noticesChanged());
 	t.teardown(stop);
 	screen.open();
@@ -1547,7 +1532,6 @@ test('expanded notices wrap long lines without repeating or losing text', t => {
 	const {screen, stdout, reporter} = setup();
 	stdout.columns = 32;
 	stdout.rows = 24;
-	reporter.notices = new Notices();
 	const message = 'Using configuration from /a/long/project/path/ava.config.js';
 	reporter.notices.publish({
 		id: 'config', source: 'ava', level: 'info', message,
@@ -1565,7 +1549,6 @@ test.serial('notice styling survives wrapping and multiline output without leaki
 	setChalk({level: 1});
 	t.teardown(() => setChalk({level: 0}));
 	const {screen, reporter} = setup();
-	reporter.notices = new Notices();
 	const path = '/a/long/👩‍💻/project/configuration.js';
 	const styled = chalk.cyan(`${path}\nsecond line`);
 	reporter.notices.publish({

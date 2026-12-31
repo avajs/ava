@@ -122,7 +122,10 @@ test('prints notices safely around terminal progress without changing test count
 	const reporter = new Reporter({
 		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream,
 	});
-	reporter.progressVisible = true;
+	reporter.startRun({files: [], status: {on: () => () => {}}});
+	reporter.renderProgress();
+	actions.length = 0;
+	output = '';
 	reporter.writeNotice({
 		id: 'warning', source: 'sample', level: 'warning', message: '\u{1B}[2JFirst\b\r line\nSecond line\u{7}',
 		scope: {type: 'file', runId: 1, testFile: '/project/test.js'},
@@ -132,8 +135,11 @@ test('prints notices safely around terminal progress without changing test count
 	t.true(output.includes('sample [test.js]: First line\nSecond line'));
 	t.false(output.includes('\u{1B}[2J'));
 	t.false(output.includes('\r'));
-	t.false(reporter.progressVisible);
-	t.is(reporter.failures.length, 0);
+	const previousActions = actions.length;
+	reporter.writeNotice({
+		id: 'next', source: 'sample', level: 'info', message: 'Next notice', scope: {type: 'session'},
+	});
+	t.deepEqual(actions.slice(previousActions), ['write']);
 	t.is(reporter.results.files.size, 0);
 });
 

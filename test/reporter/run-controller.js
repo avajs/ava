@@ -13,25 +13,14 @@ import sinon from 'sinon';
 
 import {chalk, set as setChalk} from '../../lib/chalk.js';
 import Reporter from '../../lib/reporter/reporter.js';
-import ResultModel from '../../lib/reporter/result-model.js';
 import RunController from '../../lib/reporter/run-controller.js';
 
 function setup(options = {}) {
-	const reporter = {
-		results: new ResultModel(), reportStream: new PassThrough(),
-		relativeFile: file => file.slice('/project/'.length), formatResultDetails: () => '',
-		formatDiagnosticMessage: Reporter.prototype.formatDiagnosticMessage,
-		formatResultTitle: Reporter.prototype.formatResultTitle,
-		formatResultLines: Reporter.prototype.formatResultLines,
-		formatFileResults: Reporter.prototype.formatFileResults,
-		formatUnattributedOutput: Reporter.prototype.formatUnattributedOutput,
-		lastLineIsEmpty: true,
-		writeLine: Reporter.prototype.writeLine,
-		ensureEmptyLine: Reporter.prototype.ensureEmptyLine,
-		writeSummary: Reporter.prototype.writeSummary,
-		writeFailureIndex: Reporter.prototype.writeFailureIndex,
-		writeNotices: Reporter.prototype.writeNotices,
-	};
+	const reporter = new Reporter({
+		extensions: ['js'], projectDir: '/project', reportStream: new PassThrough(), stdStream: new PassThrough(), ci: false,
+	});
+	reporter.relativeFile = file => file.slice('/project/'.length);
+	reporter.formatResultDetails = () => '';
 	const stdin = new PassThrough();
 	stdin.setRawMode = raw => {
 		stdin.isRaw = raw;
@@ -529,7 +518,7 @@ test('filter editors show current patterns and clear only the selected filter', 
 });
 
 test('restores input and releases lifecycle handlers even if output replay fails', t => {
-	const {controller, reporter, stdin} = setup();
+	const {controller, stdin} = setup();
 	const {close} = controller.screen;
 	const signalListeners = process.listeners('SIGINT');
 	const exitListeners = process.listeners('exit');
@@ -547,7 +536,6 @@ test('restores input and releases lifecycle handlers even if output replay fails
 	t.throws(() => controller.close(), {message: 'Cannot replay output'});
 	t.false(stdin.isRaw);
 	t.false(stdin.readableFlowing);
-	t.false(reporter.canInteract);
 	t.deepEqual(process.listeners('SIGINT'), signalListeners);
 	t.deepEqual(process.listeners('exit'), exitListeners);
 });

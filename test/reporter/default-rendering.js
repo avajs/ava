@@ -32,7 +32,7 @@ class Output extends Writable {
 	cursorTo() {}
 }
 
-function setup({verbose = false, tty = false, serial = false, ci = false} = {}) {
+function setup({verbose = false, tty = false, serial = false, ci = false, matching = false, selectedTests = 2} = {}) {
 	const output = new Output(tty);
 	const reporter = new Reporter({
 		extensions: ['js'],
@@ -47,6 +47,7 @@ function setup({verbose = false, tty = false, serial = false, ci = false} = {}) 
 	reporter.startRun({
 		files: ['/project/a.js', '/project/b.js'],
 		filePathPrefix: '/project/',
+		matching,
 		status: {
 			selectionInsights: {ignoredFilterPatternFiles: [], selectionCount: 2},
 			on() {
@@ -61,6 +62,7 @@ function setup({verbose = false, tty = false, serial = false, ci = false} = {}) 
 			byFile: new Map([['/project/a.js', fileStats], ['/project/b.js', fileStats]]),
 			passedTests: 2,
 			failedTests: 2,
+			selectedTests,
 		},
 	});
 	return {output, reporter};
@@ -166,9 +168,7 @@ test('ends with a compact failure index grouped by file', t => {
 });
 
 test('indexes loading failures even when no titles match', t => {
-	const {output, reporter} = setup();
-	reporter.matching = true;
-	reporter.stats.selectedTests = 0;
+	const {output, reporter} = setup({matching: true, selectedTests: 0});
 	reporter.consumeStateChange({type: 'worker-failed', testFile: '/project/a.js', nonZeroExitCode: 1});
 	reporter.endRun();
 	t.true(output.output.includes('Couldn’t find any matching tests'));
@@ -256,7 +256,7 @@ test.serial('terminal progress keeps the latest result and clears the colored in
 	setChalk({level: 1});
 	t.teardown(() => setChalk({level: 0}));
 	const {output, reporter} = setup({tty: true});
-	reporter.canInteract = true;
+	reporter.setCanInteract(true);
 	clock.tick(100);
 	t.true(output.output.includes(`Running tests\nPress ${chalk.cyan.bold('i')} for interactive mode`));
 	reporter.consumeStateChange(passed('/project/a.js', 'completed'));
@@ -270,12 +270,10 @@ test.serial('terminal progress keeps the latest result and clears the colored in
 	t.is((repeatedFrames.match(/completed/g) ?? []).length, 4);
 	t.false(repeatedFrames.includes('Running tests'));
 	t.false(repeatedFrames.includes(`${String.fromCodePoint(27)}[1A`));
-	reporter.canInteract = false;
+	reporter.setCanInteract(false);
 	clock.tick(100);
-	t.is(reporter.progressRows, 1);
 	t.false(output.output.slice(output.output.lastIndexOf('completed')).includes('interactive'));
 	reporter.endRun();
-	t.false(reporter.progressVisible);
 	const finished = output.output;
 	clock.tick(500);
 	t.is(output.output, finished);
