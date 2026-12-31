@@ -28,6 +28,19 @@ function setup() {
 		relativeFile: file => file.slice(1),
 		filePath: (file, style = value => value) => style(file.slice(1)),
 		formatResultDetails: () => Array.from({length: 20}, (_, index) => `detail ${index}`).join('\n'),
+		formatResultLines(entry, shouldPrefixFile, onComponent) {
+			const formatter = {
+				...this,
+				formatDiagnosticMessage: Reporter.prototype.formatDiagnosticMessage,
+				formatResultTitle: Reporter.prototype.formatResultTitle,
+				formatResultDetails: event => event.err || event.logs?.length || event.output?.length || event.stack
+					? this.formatResultDetails(event)
+					: '',
+			};
+			return Reporter.prototype.formatResultLines.call(formatter, entry, shouldPrefixFile, onComponent);
+		},
+		formatFileResults: Reporter.prototype.formatFileResults,
+		formatUnattributedOutput: Reporter.prototype.formatUnattributedOutput,
 		lastLineIsEmpty: true,
 		writeLine: Reporter.prototype.writeLine,
 		ensureEmptyLine: Reporter.prototype.ensureEmptyLine,
@@ -1442,7 +1455,7 @@ test('notice indicator clears on review while notices remain available', t => {
 		id: 'run', source: 'sample', level: 'info', message: 'Run warning', scope: {type: 'run', runId: 2},
 	});
 	t.is(reporter.notices.unreadCount, 0);
-	t.true(screen.outputLines().some(line => line.text.includes('Run warning')));
+	t.false(screen.outputLines().some(line => line.text.includes('Run warning')));
 	t.false(screen.showNotices);
 	t.is(screen.items()[screen.selected].entry, selected);
 	screen.onKeypress('n', {});
@@ -1481,7 +1494,7 @@ test('result search excludes notices while their dedicated view remains availabl
 	t.false(screen.showNotices);
 	t.is(screen.query, 'unexpected');
 	t.false(screen.screenLines.some(line => line.includes('Unexpected message')));
-	t.true(screen.outputLines().some(line => line.text.includes('Unexpected message')));
+	t.false(screen.outputLines().some(line => line.text.includes('Unexpected message')));
 });
 
 test('notices arriving during result search do not change matches or selection', t => {
@@ -1537,8 +1550,6 @@ test.serial('notice styling survives wrapping and multiline output without leaki
 	t.is(plain, `Using ${path}second line`);
 	t.true(lines.filter(line => line.includes('\u{1B}[36m')).length >= 3);
 	t.false(lines.some(line => line.includes('\u{1B}[2J')));
-	const output = screen.outputLines().map(line => line.text);
-	t.true(output.some(line => line.includes(chalk.cyan('second line'))));
 	setChalk({level: 0});
 	t.false(screen.noticeLines(17, 100).some(line => line.includes('\u{1B}')));
 });

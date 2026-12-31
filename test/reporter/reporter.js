@@ -371,6 +371,53 @@ test('inline and interactive output share file, result and status formatting', t
 	t.is(screen.summary(100), '✦ 1 passed · 1 failed · 1 known failure');
 });
 
+test('reporter formatting feeds inline output, the output view and restored scrollback', t => {
+	for (const verbose of [false, true]) {
+		const {output, reporter, status} = setup({verbose});
+		const formatFileResults = reporter.formatFileResults.bind(reporter);
+		reporter.formatFileResults = function * (...args) {
+			for (const line of formatFileResults(...args)) {
+				yield {...line, text: `${line.text} [shared ${line.entry ? 'result' : 'file'}]`};
+			}
+		};
+
+		const formatOutput = reporter.formatUnattributedOutput.bind(reporter);
+		reporter.formatUnattributedOutput = function * (...args) {
+			for (const group of formatOutput(...args)) {
+				yield {...group, heading: `${group.heading} [shared stream]`};
+			}
+		};
+
+		status.emit(passed('a.js', 'passing'));
+		status.emit(failed('a.js', 'failing'));
+		status.emit({
+			type: 'test-output', testFile: file('a.js'), label: 'shared', chunk: Buffer.from('outside test'),
+		});
+		status.emit({type: 'worker-finished', testFile: file('a.js')});
+		reporter.endRun();
+		const regular = plainOutput(output.text);
+
+		const screen = new Interactive({
+			reporter, stdin: {}, stdout: output, onAction() {},
+		});
+		output.chunks = [];
+		screen.captureOutput();
+		t.teardown(() => screen.restoreOutput());
+		const view = plainOutput(screen.outputLines().map(line => line.text).join('\n'));
+		screen.restoreOutput();
+		const restored = plainOutput(output.text);
+		for (const text of [regular, view, restored]) {
+			t.true(text.includes('File: a.js [shared file]'));
+			t.true(text.includes('✗ failing [shared result]'));
+			t.true(text.includes('Unattributed output: shared (a.js) [shared stream]'));
+		}
+
+		t.is(regular.includes('✓ passing [shared result]'), verbose);
+		t.true(view.includes('✓ passing [shared result]'));
+		t.true(restored.includes('✓ passing [shared result]'));
+	}
+});
+
 test('interactive views preserve logged hooks and file diagnostic messages', t => {
 	const {output, reporter, status} = setup();
 	const error = {type: 'unknown', formattedError: 'Error: worker error'};

@@ -20,6 +20,11 @@ function setup() {
 	const reporter = {
 		results: new ResultModel(), reportStream: new PassThrough(),
 		relativeFile: file => file.slice('/project/'.length), formatResultDetails: () => '',
+		formatDiagnosticMessage: Reporter.prototype.formatDiagnosticMessage,
+		formatResultTitle: Reporter.prototype.formatResultTitle,
+		formatResultLines: Reporter.prototype.formatResultLines,
+		formatFileResults: Reporter.prototype.formatFileResults,
+		formatUnattributedOutput: Reporter.prototype.formatUnattributedOutput,
 		lastLineIsEmpty: true,
 		writeLine: Reporter.prototype.writeLine,
 		ensureEmptyLine: Reporter.prototype.ensureEmptyLine,
