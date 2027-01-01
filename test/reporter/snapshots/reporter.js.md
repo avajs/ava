@@ -344,9 +344,9 @@ actual
 
 Source
 source.js
- 1: export const answer = 42;  
- 2: throw new Error('failure');
- 3:                            
+1: export const answer = 42;  
+2: throw new Error('failure');
+3:                            
 
 Stack
 › user (file:///example/test.js:2:1)

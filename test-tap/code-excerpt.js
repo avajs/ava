@@ -20,9 +20,9 @@ test('read code excerpt', t => {
 		file, line: 2, isWithinProject: true, isDependency: false,
 	});
 	const expected = [
-		` ${chalk.grey('1:')} function a() {`,
-		chalk.bgRed.bold(' 2:   alert();    '),
-		` ${chalk.grey('3:')} }             `,
+		`${chalk.grey('1:')} function a() {`,
+		chalk.bgRed.bold('2:   alert();    '),
+		`${chalk.grey('3:')} }             `,
 	].join('\n');
 
 	t.equal(excerpt, expected);
@@ -38,9 +38,9 @@ test('truncate lines', t => {
 		file, line: 2, isWithinProject: true, isDependency: false,
 	}, {maxWidth: 14});
 	const expected = [
-		` ${chalk.grey('1:')} functio…`,
-		chalk.bgRed.bold(' 2:   alert…'),
-		` ${chalk.grey('3:')} }       `,
+		`${chalk.grey('1:')} function…`,
+		chalk.bgRed.bold('2:   alert(…'),
+		`${chalk.grey('3:')} }        `,
 	].join('\n');
 
 	t.equal(excerpt, expected);
@@ -64,12 +64,31 @@ function a() {
 		file, line: 10, isWithinProject: true, isDependency: false,
 	});
 	const expected = [
-		` ${chalk.grey(' 9:')} function a() {`,
-		chalk.bgRed.bold(' 10:   alert();    '),
-		` ${chalk.grey('11:')} }             `,
+		`${chalk.grey(' 9:')} function a() {`,
+		chalk.bgRed.bold('10:   alert();    '),
+		`${chalk.grey('11:')} }             `,
 	].join('\n');
 
 	t.equal(excerpt, expected);
+	t.end();
+});
+
+test('align and truncate excerpts across line number digit boundaries', t => {
+	for (const [line, width, truncated] of [[9, 2, 'abcdefg…'], [99, 3, 'abcdef…']]) {
+		const file = pathToFileURL(temporaryWriteSync(Array.from({length: line + 1}, () => 'abcdefghijk').join('\n')));
+		const excerpt = codeExcerpt({
+			file, line, isWithinProject: true, isDependency: false,
+		}, {maxWidth: 14});
+		const number = value => String(value).padStart(width) + ':';
+		const expected = [
+			`${chalk.grey(number(line - 1))} ${truncated}`,
+			chalk.bgRed.bold(`${number(line)} ${truncated}`),
+			`${chalk.grey(number(line + 1))} ${truncated}`,
+		].join('\n');
+
+		t.equal(excerpt, expected, `line ${line}`);
+	}
+
 	t.end();
 });
 
