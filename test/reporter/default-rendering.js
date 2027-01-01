@@ -38,9 +38,9 @@ function setup({verbose = false, tty = false, serial = false, ci = false, matchi
 		extensions: ['js'],
 		ci,
 		projectDir: '/project',
-		reportStream: output,
+		reportOutput: output,
 		serial,
-		stdStream: output,
+		workerOutput: output,
 		verbose,
 		watching: false,
 	});

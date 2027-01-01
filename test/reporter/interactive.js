@@ -13,23 +13,17 @@ import {chalk, set as setChalk} from '../../lib/chalk.js';
 import Notices from '../../lib/notices.js';
 import Interactive, {failingFiles} from '../../lib/reporter/interactive.js';
 import Reporter from '../../lib/reporter/reporter.js';
-import ResultModel, {outputTailLimit} from '../../lib/reporter/result-model.js';
+import {outputTailLimit} from '../../lib/reporter/result-model.js';
 
-function setup({matchesFilter} = {}) {
+function setup({matchesFilter, reportOutput = new PassThrough(), workerOutput = new PassThrough(), debug = false} = {}) {
 	const pass = {type: 'test-passed', title: 'alpha'};
 	const fail = {type: 'test-failed', title: 'beta', err: {message: 'failure'}};
-	const reportStream = new PassThrough();
-	reportStream.isTTY = true;
+	reportOutput.isTTY = true;
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir: '/', reportStream, stdStream: new PassThrough(), notices: new Notices(), ci: false,
+		extensions: ['js'], projectDir: '/', reportOutput, workerOutput, debug, notices: new Notices(), ci: false,
 	});
-	reporter.results = {
-		files: new Map([
-			['/one.js', {finished: true, entries: [pass, fail]}],
-			['/two.js', {finished: true, stale: true, entries: [{type: 'test-passed', title: 'gamma'}]}],
-		]),
-		unattributedOutput: [],
-	};
+	reporter.results.files.set('/one.js', {finished: true, entries: [pass, fail]});
+	reporter.results.files.set('/two.js', {finished: true, stale: true, entries: [{type: 'test-passed', title: 'gamma'}]});
 	reporter.relativeFile = file => file.slice(1);
 	reporter.filePath = (file, style = value => value) => style(file.slice(1));
 	reporter.formatResultDetails = () => Array.from({length: 20}, (_, index) => `detail ${index}`).join('\n');
@@ -102,9 +96,7 @@ function search(screen, query, isNavigating = false) {
 
 test('shows the byte-exact elided count for the unattributed output tail', t => {
 	const {screen, reporter} = setup();
-	const results = new ResultModel();
-	results.observe({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.alloc(outputTailLimit + 7, 0x61)});
-	reporter.results = results;
+	reporter.results.observe({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.alloc(outputTailLimit + 7, 0x61)});
 	const lines = screen.outputLines().map(line => line.text);
 	t.true(lines.some(line => line.includes('7 preceding bytes omitted')));
 	t.true(lines.some(line => line.includes('--write-worker-stdout')));
@@ -397,25 +389,23 @@ test('does not preserve detail colors when color is disabled', t => {
 });
 
 test('keeps the live view interactive and restores its results', t => {
-	const {screen, reporter, stdin} = setup();
-	const reportStream = new PassThrough();
-	const stdStream = new PassThrough();
-	stdStream.isTTY = true;
+	const reportOutput = new PassThrough();
+	const workerOutput = new PassThrough();
+	workerOutput.isTTY = true;
+	const {screen, reporter, stdin} = setup({reportOutput, workerOutput, debug: true});
 	let report = '';
 	let std = '';
-	reportStream.on('data', chunk => {
+	reportOutput.on('data', chunk => {
 		report += chunk.toString();
 	});
-	stdStream.on('data', chunk => {
+	workerOutput.on('data', chunk => {
 		std += chunk.toString();
 	});
-	reporter.reportStream = reportStream;
-	reporter.stdStream = stdStream;
 	screen.setRunning(true);
 	screen.open();
 	t.teardown(() => screen.close());
-	reporter.reportStream.write('report output\n');
-	reporter.stdStream.write('worker output\n');
+	reporter.writeLine('report output');
+	reporter.consumeStateChange({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.from('worker output\n')});
 	press(screen, ']', {});
 	t.is(screen.items()[screen.selected].entry.title, 'beta');
 	t.is(report, '');
@@ -429,27 +419,23 @@ test('keeps the live view interactive and restores its results', t => {
 	t.true(report.includes('gamma'));
 	t.false(report.includes('report output'));
 	t.is(std, 'worker output\n');
-	t.is(reporter.reportStream, reportStream);
-	t.is(reporter.stdStream, stdStream);
 	t.false(stdin.isRaw);
 });
 
 test('restores only the retained worker output', t => {
-	const {screen, reporter} = setup();
-	reporter.results = new ResultModel();
-	const reportStream = new PassThrough();
-	const stdStream = new PassThrough();
-	stdStream.isTTY = true;
+	const reportOutput = new PassThrough();
+	const workerOutput = new PassThrough();
+	workerOutput.isTTY = true;
+	const {screen, reporter} = setup({reportOutput, workerOutput});
+	reporter.results.clear();
 	let report = '';
 	let std = '';
-	reportStream.on('data', chunk => {
+	reportOutput.on('data', chunk => {
 		report += chunk;
 	});
-	stdStream.on('data', chunk => {
+	workerOutput.on('data', chunk => {
 		std += chunk.toString();
 	});
-	reporter.reportStream = reportStream;
-	reporter.stdStream = stdStream;
 	screen.open();
 	t.teardown(() => screen.close());
 	const chunks = [Buffer.alloc(outputTailLimit + 10, 0x61), Buffer.from('stderr\n')];
@@ -464,23 +450,42 @@ test('restores only the retained worker output', t => {
 	t.true(report.includes('17 preceding bytes omitted'));
 });
 
+test('replays only the latest captured debug output after leaving interactive mode', t => {
+	const workerOutput = new PassThrough();
+	workerOutput.isTTY = true;
+	const {screen, reporter} = setup({workerOutput, debug: true});
+	let output = '';
+	workerOutput.on('data', chunk => {
+		output += chunk.toString();
+	});
+
+	screen.open();
+	t.teardown(() => screen.close());
+	reporter.consumeStateChange({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.alloc(outputTailLimit, 0x61)});
+	reporter.consumeStateChange({type: 'worker-stderr', testFile: '/one.js', chunk: Buffer.from('end')});
+	t.is(output, '');
+	screen.close();
+	t.is(output, 'a'.repeat(outputTailLimit - 3) + 'end');
+	reporter.consumeStateChange({type: 'worker-stderr', testFile: '/one.js', chunk: Buffer.from(' live')});
+	t.true(output.endsWith('end live'));
+});
+
 test('restores current results rather than earlier formatted output', t => {
-	const {screen, reporter} = setup();
-	reporter.results = new ResultModel();
-	const reportStream = new PassThrough();
+	const reportOutput = new PassThrough();
+	const {screen, reporter} = setup({reportOutput});
+	reporter.results.clear();
 	let restored = '';
-	reportStream.on('data', chunk => {
+	reportOutput.on('data', chunk => {
 		restored += chunk.toString();
 	});
-	reporter.reportStream = reportStream;
 	screen.open();
 	t.teardown(() => screen.close());
 	reporter.results.startRun({retain: false});
 	reporter.results.observe({type: 'test-passed', testFile: '/one.js', title: 'old result'});
-	reporter.reportStream.write('old report\n');
+	reporter.writeLine('old report');
 	reporter.results.startRun({retain: false});
 	reporter.results.observe({type: 'test-passed', testFile: '/two.js', title: 'current result'});
-	reporter.reportStream.write('current formatted report\n');
+	reporter.writeLine('current formatted report');
 	screen.close();
 	t.true(restored.includes('current result'));
 	t.true(restored.includes('1 passed'));
@@ -490,16 +495,15 @@ test('restores current results rather than earlier formatted output', t => {
 });
 
 test('restores logs from tests still running when interactive mode closes', t => {
-	const {screen, reporter} = setup();
-	reporter.results = new ResultModel();
+	const reportOutput = new PassThrough();
+	const {screen, reporter} = setup({reportOutput});
+	reporter.results.clear();
 	reporter.results.observe({type: 'selected-test', testFile: '/one.js', title: 'pending test'});
 	reporter.formatResultDetails = entry => entry.logs?.join('\n') ?? '';
-	const reportStream = new PassThrough();
 	let report = '';
-	reportStream.on('data', chunk => {
+	reportOutput.on('data', chunk => {
 		report += chunk;
 	});
-	reporter.reportStream = reportStream;
 	screen.setRunning(true);
 	screen.setRunStatus({pendingTestsLogs: new Map([['/one.js', new Map([['pending test', ['pending log']]])]])});
 	screen.open();
@@ -510,25 +514,26 @@ test('restores logs from tests still running when interactive mode closes', t =>
 
 test('restores pending worker output without duplicating output already retained on stderr', t => {
 	for (const alreadyWritten of [false, true]) {
-		const {screen, reporter} = setup();
-		reporter.results = new ResultModel();
-		reporter.results.observe({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.from('worker marker\n')});
-		const reportStream = new PassThrough();
-		const stdStream = new PassThrough();
-		stdStream.isTTY = true;
+		const reportOutput = new PassThrough();
+		const workerOutput = new PassThrough();
+		workerOutput.isTTY = true;
+		const {screen, reporter} = setup({reportOutput, workerOutput, debug: true});
+		reporter.results.clear();
+		if (!alreadyWritten) {
+			reporter.results.observe({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.from('worker marker\n')});
+		}
+
 		let report = '';
 		let std = '';
-		reportStream.on('data', chunk => {
+		reportOutput.on('data', chunk => {
 			report += chunk;
 		});
-		stdStream.on('data', chunk => {
+		workerOutput.on('data', chunk => {
 			std += chunk;
 		});
-		reporter.reportStream = reportStream;
-		reporter.stdStream = stdStream;
 		screen.open();
 		if (alreadyWritten) {
-			reporter.stdStream.write('worker marker\n');
+			reporter.consumeStateChange({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.from('worker marker\n')});
 		}
 
 		screen.close();
@@ -538,24 +543,22 @@ test('restores pending worker output without duplicating output already retained
 });
 
 test('preserves scroll position when output arrives and keeps redirected stderr live', t => {
-	const {screen, reporter} = setup();
-	const reportStream = new PassThrough();
-	const stdStream = new PassThrough();
+	const reportOutput = new PassThrough();
+	const workerOutput = new PassThrough();
+	const {screen, reporter} = setup({reportOutput, workerOutput, debug: true});
 	let stderr = '';
-	stdStream.on('data', chunk => {
+	workerOutput.on('data', chunk => {
 		stderr += chunk.toString();
 	});
-	reporter.reportStream = reportStream;
-	reporter.stdStream = stdStream;
 	screen.open();
 	t.teardown(() => screen.close());
-	reporter.reportStream.write(Array.from({length: 20}, (_, index) => `line ${index}\n`).join(''));
+	reporter.writeLine(Array.from({length: 20}, (_, index) => `line ${index}`).join('\n'));
 	press(screen, 'o', {});
 	press(screen, '', {name: 'pageup'});
 	const offset = screen.outputOffset;
-	reporter.reportStream.write('new output\n');
+	reporter.writeLine('new output');
 	t.is(screen.outputOffset, offset);
-	reporter.stdStream.write('redirected output');
+	reporter.consumeStateChange({type: 'worker-stderr', testFile: '/one.js', chunk: Buffer.from('redirected output')});
 	t.is(stderr, 'redirected output');
 	screen.close();
 });
@@ -605,7 +608,7 @@ test('keeps the output viewport on the same detail when earlier details grow', t
 
 test('keeps the unattributed output in view as test results arrive', t => {
 	const {screen, reporter} = setup();
-	reporter.results.output = [{bytes: Buffer.from('worker first\nworker second\nworker third\nworker fourth\nworker fifth\nworker sixth\n')}];
+	reporter.results.observe({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.from('worker first\nworker second\nworker third\nworker fourth\nworker fifth\nworker sixth\n')});
 	screen.open();
 	t.teardown(() => screen.close());
 	press(screen, 'o', {});

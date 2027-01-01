@@ -71,7 +71,7 @@ function plainOutput(text) {
 		}).join('\n');
 }
 
-function setup({verbose = false, watching = false, serial = false, matching = false, failFast = false, previousFailures = 0, emptyParallelRun = false, selection, stats = {}} = {}) {
+function setup({verbose = false, watching = false, serial = false, matching = false, failFast = false, emptyParallelRun = false, selection, stats = {}, ci = false} = {}) {
 	const output = new FakeStream();
 	output.isTTY = true;
 	const std = new FakeStream();
@@ -92,7 +92,7 @@ function setup({verbose = false, watching = false, serial = false, matching = fa
 		},
 	};
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir, reportStream: output, stdStream: std, watching, verbose, serial, ci: false,
+		extensions: ['js'], projectDir, reportOutput: output, workerOutput: std, watching, verbose, serial, ci,
 	});
 	const fileStats = {declaredTests: 2, remainingTests: 0};
 	const runStats = {
@@ -120,7 +120,6 @@ function setup({verbose = false, watching = false, serial = false, matching = fa
 		status,
 		matching,
 		failFastEnabled: failFast,
-		previousFailures,
 		firstRun: true,
 	});
 	status.emit({type: 'stats', stats: runStats});
@@ -216,6 +215,33 @@ test('reports fail-fast and summary counts', t => {
 	snapshot(t, output);
 });
 
+test('combines snapshot changes and unhandled errors in the summary', t => {
+	for (const {stats, expected, ci = false} of [
+		{
+			stats: {updatedSnapshots: 1, unhandledRejections: 1},
+			expected: ['ℹ 1 snapshot updated', '⚠ 1 unhandled rejection'],
+		},
+		{
+			stats: {removedSnapshots: 2, uncaughtExceptions: 2},
+			expected: ['ℹ 2 snapshots removed', '⚠ 2 uncaught exceptions'],
+		},
+		{
+			ci: true,
+			stats: {
+				updatedSnapshots: 2, removedSnapshots: 1, unhandledRejections: 1, uncaughtExceptions: 2,
+			},
+			expected: ['INFO 2 snapshots updated · 1 snapshot removed', 'FAIL 1 unhandled rejection · 2 uncaught exceptions'],
+		},
+	]) {
+		const {output, reporter} = setup({ci, stats});
+		reporter.endRun();
+		const lines = new Set(plainOutput(output.text).split('\n'));
+		for (const line of expected) {
+			t.true(lines.has(line), line);
+		}
+	}
+});
+
 test('reports file-level outcomes and logged hooks', t => {
 	const {output, reporter, status, runStats} = setup();
 	runStats.byFile.set(file('a.js'), {declaredTests: 0, remainingTests: 0});
@@ -246,12 +272,25 @@ test('reports parallel job selection', t => {
 	snapshot(t, run.output, 'selected job');
 });
 
-test('reports watch results and previous failures', t => {
-	const {output, reporter, status} = setup({watching: true, previousFailures: 2, stats: {passedTests: 2}});
-	status.emit(passed('a.js', 'first'));
-	status.emit(passed('b.js', 'second'));
+test('reports stale failures from unselected tests and files', t => {
+	const {output, reporter, status, runStats} = setup({watching: true});
+	status.emit(passed('a.js', 'selected'));
+	status.emit(failed('a.js', 'unselected'));
+	status.emit(failed('b.js', 'not rerun'));
+	reporter.endRun();
+	output.chunks = [];
+	reporter.startRun({
+		files: [file('a.js')], filePathPrefix: projectDir + path.sep, status, firstRun: false,
+	});
+	status.emit({type: 'stats', stats: runStats});
+	status.emit(passed('a.js', 'selected'));
 	reporter.endRun();
 	t.regex(output.text, /\[\d{2}:\d{2}:\d{2}\]/);
+	const text = plainOutput(output.text);
+	t.true(text.includes('✦ 1 passed · 2 failed (2 stale)'));
+	t.true(text.includes('a.js › unselected (stale)'));
+	t.true(text.includes('b.js › not rerun (stale)'));
+	t.false(text.includes('previous failure'));
 	snapshot(t, output);
 });
 
@@ -590,7 +629,6 @@ test('closing interactive mode restores current watch results and resumes inline
 	t.false(restored.includes('old log'));
 	t.true(restored.includes('untouched ~ stale'));
 	t.true(restored.includes('2 passed (1 stale)'));
-	t.is(reporter.reportStream, output);
 	const beforeNotice = output.text;
 	reporter.ensureEmptyLine();
 	t.is(output.text, beforeNotice);
@@ -608,7 +646,6 @@ test('restored interactive summary matches the regular reporter', t => {
 	const options = {
 		watching: true,
 		failFast: true,
-		previousFailures: 2,
 		stats: {
 			failedTests: 1, failedHooks: 1, updatedSnapshots: 2, removedSnapshots: 1,
 			unhandledRejections: 1, uncaughtExceptions: 1, remainingTests: 1, finishedWorkers: 1,
@@ -757,11 +794,11 @@ test.serial('excerpt lines link to their actual line in regular and interactive 
 	t.true(regular.includes(target(1)));
 	t.true(regular.includes(target(2)));
 	t.true(regular.includes(target(3)));
-	reporter.linkStream = {isTTY: false};
+	output.isTTY = false;
 	const redirected = reporter.formatResultDetails(event);
 	t.is(stripVTControlCharacters(redirected).trimEnd(), stripVTControlCharacters(regular).trimEnd());
 	t.false(redirected.includes('\u{1B}]8;'));
-	reporter.linkStream = output;
+	output.isTTY = true;
 	reporter.results.files.set(sourceFile, {finished: true, entries: [event]});
 	const stdin = new PassThrough();
 	stdin.setRawMode = () => {};

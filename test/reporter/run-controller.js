@@ -16,8 +16,10 @@ import Reporter from '../../lib/reporter/reporter.js';
 import RunController from '../../lib/reporter/run-controller.js';
 
 function setup(options = {}) {
+	const stdout = new PassThrough();
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: new PassThrough(), stdStream: new PassThrough(), ci: false,
+		extensions: ['js'], projectDir: '/project', reportOutput: stdout,
+		workerOutput: options.workerOutput ?? new PassThrough(), debug: options.debug, ci: false,
 	});
 	reporter.relativeFile = file => file.slice('/project/'.length);
 	reporter.formatResultDetails = () => '';
@@ -29,25 +31,24 @@ function setup(options = {}) {
 	const filter = options.filter ?? [{pattern: 'one.js'}];
 	const api = {};
 	const controller = new RunController({
-		api, reporter, filter, match: ['alpha'], projectDir: '/project', stdin, ...options,
+		api, reporter, filter, match: ['alpha'], projectDir: '/project', stdin, stdout, ...options,
 	});
 	return {
-		controller, reporter, filter, api, stdin, stdout: reporter.reportStream,
+		controller, reporter, filter, api, stdin, stdout: options.stdout ?? stdout,
 	};
 }
 
 test('clearing results discards worker output awaiting terminal restoration', t => {
-	const {controller, reporter} = setup();
-	const stdStream = new PassThrough();
-	stdStream.isTTY = true;
+	const workerOutput = new PassThrough();
+	workerOutput.isTTY = true;
+	const {controller, reporter} = setup({workerOutput, debug: true});
 	let output = '';
-	stdStream.on('data', chunk => {
+	workerOutput.on('data', chunk => {
 		output += chunk;
 	});
-	reporter.stdStream = stdStream;
 	controller.screen.captureOutput();
 	t.teardown(() => controller.screen.restoreOutput());
-	reporter.stdStream.write('worker output');
+	reporter.consumeStateChange({type: 'worker-stdout', testFile: '/project/one.js', chunk: Buffer.from('worker output')});
 	controller.dispatch({type: 'clear'});
 	controller.screen.restoreOutput();
 	t.is(output, '');
@@ -228,7 +229,7 @@ test.serial('copies complete selected results and all failures with a rerun invo
 		workerArgv: ['two words', '--worker-option'],
 	});
 	const renderer = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: stdout, stdStream: stdout,
+		extensions: ['js'], projectDir: '/project', reportOutput: stdout, workerOutput: stdout,
 	});
 	reporter.formatResultComponents = entry => renderer.formatResultComponents(entry);
 	stdout.isTTY = true;
@@ -314,7 +315,7 @@ test('copied native stacks use the stated project base even without an excerpt',
 	const {controller, reporter, stdout} = setup({projectDir});
 	stdout.isTTY = true;
 	const renderer = new Reporter({
-		extensions: ['js'], projectDir, reportStream: stdout, stdStream: stdout,
+		extensions: ['js'], projectDir, reportOutput: stdout, workerOutput: stdout,
 	});
 	reporter.relativeFile = file => path.relative(projectDir, file);
 	reporter.formatResultComponents = entry => renderer.formatResultComponents(entry);

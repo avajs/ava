@@ -120,7 +120,7 @@ test('prints notices safely around terminal progress without changing test count
 	};
 
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream,
+		extensions: ['js'], projectDir: '/project', reportOutput: stream, workerOutput: stream,
 	});
 	reporter.startRun({files: [], status: {on: () => () => {}}});
 	reporter.renderProgress();
@@ -150,7 +150,7 @@ test('groups consecutive notices and starts a new section after other output', t
 		output += chunk.toString().replaceAll('\r\n', '\n');
 	});
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream,
+		extensions: ['js'], projectDir: '/project', reportOutput: stream, workerOutput: stream,
 	});
 	const notice = {
 		id: 'one', source: 'ava', level: 'info', message: 'First', scope: {type: 'session'},
@@ -170,7 +170,7 @@ test('repeats current notices after each summary without marking them viewed', t
 	});
 	const notices = new Notices();
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream, notices,
+		extensions: ['js'], projectDir: '/project', reportOutput: stream, workerOutput: stream, notices,
 	});
 	reporter.renderRunSummary = () => reporter.writeLine('Summary');
 	notices.publish({
@@ -203,7 +203,7 @@ test('prints notices before interaction and after the restored summary', t => {
 	});
 	const notices = new Notices();
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream, notices,
+		extensions: ['js'], projectDir: '/project', reportOutput: stream, workerOutput: stream, notices,
 	});
 	notices.publish({
 		id: 'startup', source: 'ava', level: 'info', message: 'Startup notice',
@@ -240,7 +240,7 @@ test('does not add another empty line before interaction when output is already 
 		output += chunk.toString().replaceAll('\r\n', '\n');
 	});
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream,
+		extensions: ['js'], projectDir: '/project', reportOutput: stream, workerOutput: stream,
 	});
 	reporter.writeLine('Previous output');
 	reporter.writeLine();
@@ -260,7 +260,7 @@ test('prints notices after the final summary when leaving during a run', t => {
 	});
 	const notices = new Notices();
 	const reporter = new Reporter({
-		extensions: ['js'], projectDir: '/project', reportStream: stream, stdStream: stream, notices,
+		extensions: ['js'], projectDir: '/project', reportOutput: stream, workerOutput: stream, notices,
 	});
 	notices.publish({
 		id: 'startup', source: 'ava', level: 'info', message: 'Startup',

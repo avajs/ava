@@ -137,10 +137,8 @@ Summary
 `--fail-fast` is on. At least 2 tests were skipped, as well as 1 test file.
 
 ✦ 1 failed · 1 known failure · 1 hook failure · 2 skipped · 1 todo
-2 snapshots updated
-1 snapshot removed
-1 unhandled rejection
-1 uncaught exception
+ℹ 2 snapshots updated · 1 snapshot removed
+⚠ 1 unhandled rejection · 1 uncaught exception
 
 Failed tests
 a.js › first
@@ -195,16 +193,20 @@ Ran 1 test file out of 2 for job 2 of 3
 
 ```
 
-## reports watch results and previous failures
+## reports stale failures from unselected tests and files
 
 > Snapshot 1
 
 ```text
+────────────────────────────────────────────────────────────────────────────────
 
 ─
 Summary
-✦ 2 passed [time]
-2 previous failures in test files that were not rerun
+✦ 1 passed · 2 failed (2 stale) [time]
+
+Failed tests
+a.js › unselected (stale)
+b.js › not rerun (stale)
 
 
 ```
@@ -249,8 +251,7 @@ stdoutstderr
 ─
 Summary
 ✦ 9 errors
-1 unhandled rejection
-1 uncaught exception
+⚠ 1 unhandled rejection · 1 uncaught exception
 
 Other failures
 a.js › ✗ Internal error when running a.js

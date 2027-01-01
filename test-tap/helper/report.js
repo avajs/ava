@@ -114,12 +114,12 @@ const run = async (type, reporter, {match = [], filter} = {}) => {
 	}
 
 	// Mimic watch mode
-	return api.run({files, filter, runtimeOptions: {countPreviousFailures: () => 0, firstRun: true}}).then(() => {
+	return api.run({files, filter, runtimeOptions: {firstRun: true}}).then(() => {
 		reporter.endRun();
-		return api.run({files, filter, runtimeOptions: {countPreviousFailures: () => 2, firstRun: false}});
+		return api.run({files, filter, runtimeOptions: {firstRun: false}});
 	}).then(() => {
 		reporter.endRun();
-		return api.run({files, filter, runtimeOptions: {countPreviousFailures: () => 0, firstRun: false}});
+		return api.run({files, filter, runtimeOptions: {firstRun: false}});
 	}).then(() => {
 		reporter.endRun();
 	});
