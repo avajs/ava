@@ -10,6 +10,7 @@ import {stripVTControlCharacters} from 'node:util';
 
 import ava from '@ava/test';
 import {execaNode} from 'execa';
+import figures from 'figures';
 
 import {available as watchAvailable} from '../../lib/watcher.js';
 
@@ -338,9 +339,20 @@ for (const verbose of [false, true]) {
 }
 
 test('interactive mode rejects redirected input', async t => {
-	const error = await t.throwsAsync(run(['--interactive', 'node-env-test.js']));
+	const error = await t.throwsAsync(run(['--interactive', '--no-color', 'node-env-test.js']));
 	t.is(error.exitCode, 1);
-	t.true(error.stderr.includes('Interactive mode requires a terminal'));
+	t.true(error.stderr.endsWith(`\nError\n${figures.warning} Interactive mode requires a terminal for standard input and output.`), error.stderr);
+});
+
+test('prints notices before the CLI error heading', async t => {
+	const {stderr, exitCode} = await execaNode(cli, ['--interactive', '--no-color', pipeQuickFixture], {
+		cwd: root,
+		env: {AVA_FORCE_CI: 'not-ci', AVA_EDITOR_URL: 'invalid'},
+		reject: false,
+	});
+	t.is(exitCode, 1);
+	t.true(stderr.startsWith(`Notices\n${figures.warning} Ignoring AVA_EDITOR_URL:`), stderr);
+	t.true(stderr.endsWith(`\n\nError\n${figures.warning} Interactive mode requires a terminal for standard input and output.`), stderr);
 });
 
 test('invalid editor URL templates are notices and do not change the run outcome', async t => {
