@@ -10,13 +10,13 @@ const run = async (fixtureName, cli) => withTemporaryFixture(resolveFixtureDirec
 
 test.serial('--update-snapshots reports updated snapshots', async t => {
 	const stdout = await run('changing-label', ['--update-snapshots']);
-	t.regex(stdout, /^\s*1 snapshot updated/m);
+	t.regex(stdout, /^INFO 1 snapshot updated\r?$/m);
 	t.notRegex(stdout, /snapshots? removed/);
 });
 
 test.serial('--update-snapshots reports removed snapshots', async t => {
 	const stdout = await run('removing-snapshots', ['--update-snapshots']);
-	t.regex(stdout, /^\s*1 snapshot removed/m);
+	t.regex(stdout, /^INFO 1 snapshot removed\r?$/m);
 	t.notRegex(stdout, /snapshots? updated/);
 });
 
