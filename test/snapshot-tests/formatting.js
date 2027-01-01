@@ -39,7 +39,6 @@ test('test title should be normalized in stdout', async t => {
 		t.snapshot(
 			result.stdout
 				.replaceAll(os.EOL, '\n')
-				.replaceAll(mainSymbols.info, fallbackSymbols.info) // eslint-disable-line unicorn/no-unsafe-string-replacement
 				.replaceAll(mainSymbols.tick, fallbackSymbols.tick), // eslint-disable-line unicorn/no-unsafe-string-replacement
 			'stdout',
 		);

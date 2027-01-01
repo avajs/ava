@@ -14,8 +14,8 @@ File: a.js
 ✓ logged
 │
 │ Logs
-│ ℹ first line
-│   second line
+│ first line
+│ second line
 
 ✗ first
 │
@@ -63,7 +63,7 @@ File: b.js
 ✓ with logs
 │
 │ Logs
-│ ℹ message
+│ message
 
 ─
 Summary
@@ -157,7 +157,7 @@ a.js › ✗ [postcondition failure after a test] after each
 ```text
 
   a › before
-ℹ setup
+setup
 ✘ No tests found in a.js
 ✘ Line numbers for b.js did not match any tests
 ✘ 2 tests remaining in c.js
@@ -278,7 +278,7 @@ stdoutstderr
 
 Running in a.js:
 ◌ a › slow
-ℹ still running
+still running
 ◌ hook: a › before hook
 
 No tests or hooks were running in b.js
@@ -299,7 +299,7 @@ Summary
 1 tests were pending in a.js
 
 ◌ a › slow
-ℹ still running
+still running
 
 Failed to exit when running b.js
 
@@ -315,7 +315,7 @@ Summary
 
 ```text
 Logs
-ℹ context
+context
 
 Error
 non-error rejection

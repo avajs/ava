@@ -312,6 +312,35 @@ test('redirected worker output is written fully to stderr as it arrives', t => {
 	t.is(std.text, chunk.toString() + 'stderr\n');
 });
 
+test.serial('renders labeled output in gray', t => {
+	setChalk({level: 1});
+	t.teardown(() => setChalk({level: 0}));
+	const {reporter, status} = setup();
+	const details = reporter.formatResultDetails({
+		output: [{label: 'attributed', chunk: Buffer.from('attributed text\n')}],
+	});
+	status.emit({
+		type: 'test-output', testFile: file('a.js'), label: 'shared', chunk: Buffer.from('unattributed text\n'),
+	});
+	t.true(details.includes(chalk.gray('attributed text')));
+	t.is([...reporter.formatUnattributedOutput()][0].text, chalk.gray('unattributed text'));
+});
+
+test.serial('trailing newlines do not add blank lines between result details', t => {
+	t.teardown(() => setChalk({level: 0}));
+	for (const level of [0, 1]) {
+		setChalk({level});
+		const {reporter} = setup();
+		const event = {
+			...failed('a.js', 'with output'),
+			logs: ['context\n'],
+			output: [{label: 'stream', chunk: Buffer.from('first\nsecond\n')}],
+		};
+		const text = plainOutput(reporter.formatResultLines(event).join('\n'));
+		t.true(text.includes('│ Logs\n│ context\n│\n│ Output: stream\n│ first\n│ second\n│\n│ Error'));
+	}
+});
+
 test('reports pending tests and their logs on timeout and interruption', t => {
 	for (const type of ['timeout', 'interrupt']) {
 		const {output, reporter, status} = setup({stats: {timedOutTests: type === 'timeout' ? 1 : 0}});
@@ -367,8 +396,8 @@ test('inline and interactive output share file, result and status formatting', t
 	const lines = screen.outputLines().map(line => stripVTControlCharacters(line.text));
 	const text = stripVTControlCharacters(output.text);
 	t.true(text.includes(lines.join('\n')));
-	t.true(text.includes('│ Logs\n│ ℹ first\n│   second\n\n⚑ known'));
-	t.true(text.includes('✗ broken\n│\n│ Logs\n│ ℹ context\n│\n│ Error\n│ Error: assertion failed'));
+	t.true(text.includes('│ Logs\n│ first\n│ second\n\n⚑ known'));
+	t.true(text.includes('✗ broken\n│\n│ Logs\n│ context\n│\n│ Error\n│ Error: assertion failed'));
 	t.true(text.includes(screen.summary(100)));
 	t.is(screen.summary(100), '✦ 1 passed · 1 failed · 1 known failure');
 });
@@ -603,7 +632,7 @@ test('separates detailed results and sections, and names failed assertions', t =
 	status.emit({type: 'worker-finished', testFile: file('b.js')});
 	reporter.endRun();
 	const text = stripVTControlCharacters(output.text);
-	t.true(text.includes('│ Logs\n│ ℹ context\n│\n│ Assertion failed: t.is()\n│ Not equal\n\n✓ after'));
+	t.true(text.includes('│ Logs\n│ context\n│\n│ Assertion failed: t.is()\n│ Not equal\n\n✓ after'));
 	t.true(text.includes('✓ after\n\nFile: b.js'));
 	t.true(text.includes('✓ other\n\n─\nSummary'));
 	const screen = new Interactive({
