@@ -244,6 +244,8 @@ Type `/` to search names, logs, and errors without hiding results. With file or 
 
 When stdout or stderr is redirected, ordinary worker output is written to stderr in full as it arrives, rather than being retained until completion. For example, in a POSIX shell, `npx ava 2>&1 >/dev/null | less` sends worker output to the pager and discards AVA's report. Prefer [`createOutputStream(label)`](02-execution-context.md#labeled-output-streams), and configure loggers or libraries to write to it, so their output is attributed to the responsible test or hook.
 
+AVA waits for worker output streams to close before completing the run. Subprocesses that inherit those streams must close their copies as well.
+
 Watch mode requires terminal stdin and stdout and uses the shared interactive controller. The old Enter-based commands and line-oriented fallback have been removed. Redirecting stderr remains supported.
 
 The search footer distinguishes the highlighted search term from its labeled scope. In narrow terminals, the term is shortened so the scope remains visible. Result search excludes notices; use `n` to review them separately. Snapshot-update confirmation highlights the action, scope, and confirmation keys.

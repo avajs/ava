@@ -79,6 +79,17 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 	});
 }
 
+test('drains inherited worker output before finishing a TAP run', async t => {
+	const result = await execaNode(cli, [
+		'--tap', '--no-worker-threads', fileURLToPath(new URL('fixtures/worker-output-inherited.js', import.meta.url)),
+	], {
+		cwd: root, env: {AVA_FORCE_CI: 'not-ci'}, reject: false, timeout: 8000,
+	});
+	t.is(result.exitCode, 1);
+	t.is(result.stderr, 'late output');
+	t.true(result.stdout.includes('1..'));
+});
+
 test('TAP retains attributed and unattributed stream output as comments', async t => {
 	const {stdout, stderr} = await run(['--tap', outputFixture], root);
 	t.true(stdout.replaceAll('\r\n', '\n').startsWith('TAP version 13\n'), stdout);
