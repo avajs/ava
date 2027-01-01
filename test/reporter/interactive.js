@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- there's a lot to test */
 import {Buffer} from 'node:buffer';
 import nodePath from 'node:path';
 import process from 'node:process';

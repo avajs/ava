@@ -85,7 +85,7 @@ export default async function plugin({negotiateProtocol}) {
 	}
 
 	const control = scenario === 'multiple' ? new BroadcastChannel(context.options.controlChannel) : undefined;
-	const observe = async (messages, index) => {
+	const observe = async (messages, index) => { // eslint-disable-line complexity
 		for await (const message of messages) {
 			if (scenario === 'invalid-notice') {
 				protocol.publishNotice({id: 'invalid', level: 'fatal', message: 'Invalid'});
