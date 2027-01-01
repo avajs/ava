@@ -1,3 +1,4 @@
+import {once} from 'node:events';
 import {platform} from 'node:process';
 import {stripVTControlCharacters} from 'node:util';
 
@@ -16,6 +17,25 @@ test('prints results and interactive controls', withFixture('basic'), async (t, 
 			this.done();
 		},
 	});
+});
+
+test('shows watch diagnostics only in the monitoring panel', withFixture('basic'), async (t, fixture) => {
+	await fixture.watch({
+		async else({process}) {
+			let output = '';
+			const signal = AbortSignal.timeout(5000);
+			process.stdin.write('s');
+			while (!output.includes('Watching for changes')) {
+				const [chunk] = await once(process.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
+				output += chunk;
+			}
+
+			process.stdin.write('q');
+			const {stderr} = await process;
+			t.notRegex(stderr, /ava:watcher/);
+			this.done();
+		},
+	}, [], {env: {DEBUG: 'ava:watcher'}});
 });
 
 test('ctrl+c interrupts', withFixture('basic'), async (t, fixture) => {

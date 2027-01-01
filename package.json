@@ -102,7 +102,6 @@
 		"common-path-prefix": "^3.0.0",
 		"concordance": "^5.0.4",
 		"currently-unhandled": "^0.4.1",
-		"debug": "^4.4.3",
 		"emittery": "^2.2.0",
 		"figures": "^6.1.0",
 		"globby": "^16.2.4",

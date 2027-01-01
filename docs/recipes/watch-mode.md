@@ -80,11 +80,7 @@ After a run, select a file or one of its tests and press <kbd>d</kbd>. AVA ignor
 
 While debugging, the title bar changes from watching to debugging. Other reruns are blocked, but file changes are still tracked. Disconnect remotely or press <kbd>d</kbd> again to release the debug run; accumulated changes produce one catch-up run afterward.
 
-Press <kbd>s</kbd> to view status and watch diagnostics in the monitoring panel. These explain which changes trigger reruns. Escape closes monitoring or the output view. Unread notices are counted under the title; press <kbd>n</kbd> to review them. The same diagnostics can be written to stderr:
-
-```console
-$ DEBUG=ava:watcher npx ava --watch
-```
+Press <kbd>s</kbd> to view status and watch diagnostics in the monitoring panel. These explain which changes trigger reruns. Escape closes monitoring or the output view. Unread notices are counted under the title; press <kbd>n</kbd> to review them.
 
 [`ignore-by-default`]: https://github.com/novemberborn/ignore-by-default
 [config]: ../06-configuration.md

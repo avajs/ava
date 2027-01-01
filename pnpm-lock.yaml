@@ -236,9 +236,6 @@ importers:
       currently-unhandled:
         specifier: ^0.4.1
         version: 0.4.1
-      debug:
-        specifier: ^4.4.3
-        version: 4.4.3(supports-color@10.2.2)
       emittery:
         specifier: ^2.2.0
         version: 2.2.0
