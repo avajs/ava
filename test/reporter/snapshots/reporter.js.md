@@ -209,7 +209,7 @@ Summary
 
 ```
 
-## reports worker errors and keeps worker output separate
+## reports worker errors and renders worker output before the summary
 
 > report
 
@@ -242,6 +242,10 @@ at user code
 ✘ a.js exited with a non-zero exit code: 2
 ✘ No tests found in b.js, make sure to import "ava" at the top of your test file
 
+Worker stdout & stderr
+ℹ Use createOutputStream(label) to attribute output to tests and hooks.
+stdoutstderr
+
 ─
 Summary
 ✦ 9 errors
@@ -257,13 +261,6 @@ a.js › ✗ Exiting due to process.exit() when running a.js
 a.js › ✗ a.js exited with a non-zero exit code: 2
 b.js › ✗ Unhandled rejection in b.js
 b.js › ✗ No tests found in b.js, make sure to import "ava" at the top of your test file
-
-```
-
-> worker output
-
-```text
-stdoutstderr
 
 ```
 

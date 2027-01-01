@@ -8,5 +8,5 @@ test('availability', async t => {
 
 test('teardown', async t => {
 	const result = await fixture(['teardown.js']);
-	t.true(result.stderr.includes('TEARDOWN CALLED'));
+	t.true(result.stdout.includes('TEARDOWN CALLED'));
 });

@@ -10,6 +10,7 @@ import {stripVTControlCharacters} from 'node:util';
 
 import test from '@ava/test';
 import figures from 'figures';
+import stringWidth from 'string-width';
 
 import {chalk, set as setChalk} from '../../lib/chalk.js';
 import {configureEditorUrl} from '../../lib/reporter/file-link.js';
@@ -254,7 +255,7 @@ test('reports watch results and previous failures', t => {
 	snapshot(t, output);
 });
 
-test('reports worker errors and keeps worker output separate', t => {
+test('reports worker errors and renders worker output before the summary', t => {
 	const {output, std, reporter, status} = setup({stats: {uncaughtExceptions: 1, unhandledRejections: 1}});
 	const error = {type: 'unknown', formattedError: 'Error: worker error'};
 	status.emit({type: 'internal-error', testFile: file('a.js'), err: error});
@@ -268,48 +269,95 @@ test('reports worker errors and keeps worker output separate', t => {
 	status.emit({type: 'worker-failed', testFile: file('b.js'), nonZeroExitCode: 1});
 	status.emit({type: 'worker-stdout', chunk: Buffer.from('stdout')});
 	status.emit({type: 'worker-stderr', chunk: Buffer.from('stderr\n')});
-	t.is(std.text, 'stdoutstderr\n');
-	reporter.endRun();
-	t.is(std.text, 'stdoutstderr\n');
-	snapshot(t, output, 'report');
-	snapshot(t, std, 'worker output');
-});
-
-test('replays worker output to the current stream when the view changes', t => {
-	const {std, reporter, status} = setup();
-	std.isTTY = true;
-	status.emit({type: 'worker-stdout', chunk: Buffer.from('worker output\n')});
-	const current = new FakeStream();
-	reporter.stdStream = current;
+	t.is(std.text, '');
 	reporter.endRun();
 	t.is(std.text, '');
-	t.is(current.text, 'worker output\n');
+	t.true(output.text.indexOf('stdoutstderr') < output.text.indexOf('Summary'));
+	snapshot(t, output, 'report');
 });
 
-test('retains only the latest 64 KiB of terminal worker output', t => {
+test('limits worker output to the latest 64 KiB before the summary', t => {
 	const {output, std, reporter, status} = setup();
-	std.isTTY = true;
 	status.emit({type: 'worker-stdout', chunk: Buffer.alloc((64 * 1024) + 20, 0x61)});
 	status.emit({type: 'worker-stderr', chunk: Buffer.from('stderr\n')});
 	t.is(std.text, '');
 	reporter.endRun();
-	t.is(std.text, 'a'.repeat((64 * 1024) - 7) + 'stderr\n');
-	t.true(output.text.includes('27 earlier worker-output bytes omitted'));
+	t.true(output.text.includes('a'.repeat((64 * 1024) - 7) + 'stderr\n'));
+	t.true(output.text.includes('27 preceding bytes omitted'));
 	t.true(output.text.includes('createOutputStream(label)'));
-	t.true(output.text.includes('Redirect stderr'));
+	t.true(output.text.includes('--write-worker-stdout'));
+	const count = (output.text.match(/Worker stdout & stderr/g) ?? []).length;
+	t.is(count, 1);
 	reporter.endRun();
-	t.is(std.text.length, 64 * 1024);
+	t.is((output.text.match(/Worker stdout & stderr/g) ?? []).length, count);
 });
 
-test('redirected worker output is written fully to stderr as it arrives', t => {
-	const {std, reporter, status} = setup();
-	const chunk = Buffer.alloc((64 * 1024) + 20, 0x61);
-	status.emit({type: 'worker-stdout', chunk});
-	t.is(std.text, chunk.toString());
-	status.emit({type: 'worker-stderr', chunk: Buffer.from('stderr\n')});
-	t.is(std.text, chunk.toString() + 'stderr\n');
+test('sanitizes and limits worker output to the last ten lines even with redirected streams', t => {
+	const {output, std, reporter, status} = setup();
+	output.isTTY = false;
+	status.emit({type: 'worker-stdout', chunk: Buffer.from(Array.from({length: 12}, (_, index) => `line ${index}\n`).join(''))});
+	status.emit({type: 'worker-stderr', chunk: Buffer.from('\u{1B}[31mred\u{1B}[0m\u{7}\n')});
 	reporter.endRun();
-	t.is(std.text, chunk.toString() + 'stderr\n');
+	t.is(std.text, '');
+	t.false(output.text.includes('line 2\n'));
+	t.true(output.text.includes('line 3\n'));
+	t.true(output.text.includes('3 preceding lines omitted'));
+	t.true(output.text.includes('red\n'));
+	t.false(output.text.includes('\u{1B}'));
+	t.false(output.text.includes('\u{7}'));
+});
+
+test.serial('colors worker output without preserving worker terminal controls', t => {
+	setChalk({level: 1});
+	t.teardown(() => setChalk({level: 0}));
+	const {output, reporter, status} = setup();
+	status.emit({type: 'worker-stdout', chunk: Buffer.from('line\n'.repeat(10) + '\u{1B}[31msafe\u{1B}[0m\n')});
+	reporter.endRun();
+	t.true(output.text.includes(chalk.gray('safe')));
+	const styledWarning = chalk.white(`${figures.warning} 1 preceding lines omitted. Use ${chalk.cyan('--write-worker-stdout')} and ${chalk.cyan('--write-worker-stderr')} to save full output.`);
+	t.true(output.text.includes(styledWarning));
+	const lines = stripVTControlCharacters(output.text).split('\n');
+	const tip = lines.find(line => line.includes('Use createOutputStream(label)'));
+	const warning = lines.find(line => line.includes('1 preceding lines omitted'));
+	const tipPrefix = tip.slice(0, tip.indexOf('Use createOutputStream'));
+	const warningPrefix = warning.slice(0, warning.indexOf('1 preceding'));
+	t.is(stringWidth(tipPrefix), stringWidth(warningPrefix));
+	t.false(output.text.includes('\u{1B}[31m'));
+});
+
+test.serial('colors attributed and unattributed output gray and the worker output tip white', t => {
+	setChalk({level: 1});
+	t.teardown(() => setChalk({level: 0}));
+	const {output, reporter, status} = setup({verbose: true});
+	const result = {
+		...passed('a.js', 'with output'),
+		output: [{label: 'attributed', chunk: Buffer.from('attributed text\n')}],
+	};
+	status.emit(result);
+	status.emit({
+		type: 'test-output', testFile: file('a.js'), label: 'shared', chunk: Buffer.from('unattributed text\nsecond line\n'),
+	});
+	status.emit({type: 'worker-stdout', chunk: Buffer.from('worker text\n')});
+	status.emit({type: 'worker-finished', testFile: file('a.js')});
+	reporter.endRun();
+	const regular = output.text;
+	const screen = new Interactive({
+		reporter, stdin: {}, stdout: output, onAction() {},
+	});
+	output.chunks = [];
+	screen.captureOutput();
+	const view = screen.outputLines().map(line => line.text).join('\n');
+	screen.restoreOutput();
+	const styledTip = chalk.white(`${figures.info} Use ${chalk.cyan('createOutputStream(label)')} to attribute output to tests and hooks.`);
+	for (const text of [regular, view, output.text]) {
+		t.true(text.includes(chalk.gray('attributed text')));
+		t.true(text.includes(chalk.gray('unattributed text')));
+		t.true(text.includes(chalk.gray('second line')));
+		t.true(text.includes(chalk.gray('worker text')));
+		t.true(text.includes(styledTip));
+		t.true(plainOutput(text).includes('unattributed text\nsecond line\n\nWorker stdout & stderr'));
+		t.false(plainOutput(text).includes('│ attributed text\n│\n'));
+	}
 });
 
 test.serial('renders labeled output in gray', t => {
@@ -424,6 +472,7 @@ test('reporter formatting feeds inline output, the output view and restored scro
 		status.emit({
 			type: 'test-output', testFile: file('a.js'), label: 'shared', chunk: Buffer.from('outside test'),
 		});
+		status.emit({type: 'worker-stdout', chunk: Buffer.from('worker output\n')});
 		status.emit({type: 'worker-finished', testFile: file('a.js')});
 		reporter.endRun();
 		const regular = plainOutput(output.text);
@@ -441,6 +490,9 @@ test('reporter formatting feeds inline output, the output view and restored scro
 			t.true(text.includes('File: a.js [shared file]'));
 			t.true(text.includes('✗ failing [shared result]'));
 			t.true(text.includes('Unattributed output: shared (a.js) [shared stream]'));
+			t.is((text.match(/Unattributed output: shared/g) ?? []).length, 1);
+			t.true(text.indexOf('Unattributed output: shared') < text.indexOf('Worker stdout & stderr'));
+			t.true(text.includes('ℹ Use createOutputStream(label) to attribute output to tests and hooks.'));
 		}
 
 		t.is(regular.includes('✓ passing [shared result]'), verbose);

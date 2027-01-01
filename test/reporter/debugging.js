@@ -3,6 +3,7 @@ import {once} from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 
 import test from '@ava/test';
@@ -15,6 +16,20 @@ const terminal = new URL('fixtures/interactive-terminal.js', import.meta.url).hr
 const entry = new URL('../../entrypoints/main.js', import.meta.url).href;
 const pluginEntry = new URL('../../entrypoints/plugin.js', import.meta.url).href;
 const sharedWorker = new URL('../shared-workers/lifecycle/fixtures/_worker.js', import.meta.url).href;
+
+async function waitForFileCount(filename, text, count) {
+	const deadline = Date.now() + 8000;
+	while (Date.now() < deadline) {
+		const contents = await fs.readFile(filename, 'utf8'); // eslint-disable-line no-await-in-loop
+		if (contents.split(text).length - 1 >= count) {
+			return contents;
+		}
+
+		await delay(25); // eslint-disable-line no-await-in-loop
+	}
+
+	throw new Error(`Timed out waiting for ${count} occurrences of ${text}`);
+}
 
 const runTest = available(root) ? test : test.skip;
 for (const workerThreads of [false, true]) {
@@ -62,9 +77,10 @@ for (const [remote, workerThreads] of [[false, true], [true, true], [false, fals
 		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-interactive-debug-'));
 		t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
 		const file = path.join(directory, 'test.mjs');
+		const workerOutput = path.join(directory, 'worker.log');
 		const source = `import test from ${JSON.stringify(entry)};\ntest('debug target', t => { console.error('executed debug target'); t.pass(); });\n`;
 		await fs.writeFile(file, source);
-		const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--watch', '--no-color', ...(workerThreads ? [] : ['--no-worker-threads']), 'test.mjs'], {
+		const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--watch', '--no-color', '--write-worker-stderr=worker.log', ...(workerThreads ? [] : ['--no-worker-threads']), 'test.mjs'], {
 			cwd: directory, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', terminal], reject: false,
 		});
 		t.teardown(() => {
@@ -118,7 +134,8 @@ for (const [remote, workerThreads] of [[false, true], [true, true], [false, fals
 		await new Promise(resolve => {
 			setTimeout(resolve, 300);
 		});
-		t.is((stderr.match(/executed debug target/g) ?? []).length, 2);
+		t.is((stderr.match(/executed debug target/g) ?? []).length, 1);
+		await waitForFileCount(workerOutput, 'executed debug target', 2);
 		if (remote) {
 			socket.close();
 		} else {
@@ -126,15 +143,13 @@ for (const [remote, workerThreads] of [[false, true], [true, true], [false, fals
 		}
 
 		await waitFor('Debugger disconnected');
-		while ((stderr.match(/executed debug target/g) ?? []).length < 3) {
-			await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
-		}
+		await waitForFileCount(workerOutput, 'executed debug target', 3);
 
 		await waitFor('✦');
 		child.stdin.write('q');
 		const result = await child;
 		t.is(result.exitCode, 0);
-		t.is((result.stderr.match(/executed debug target/g) ?? []).length, 3);
+		t.is((result.stderr.match(/executed debug target/g) ?? []).length, 1);
 		if (!workerThreads) {
 			return;
 		}
@@ -149,6 +164,7 @@ runTest.serial('debugs only the test selected in the interactive view', async t 
 	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-selected-debug-'));
 	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
 	const file = path.join(directory, 'test.mjs');
+	const workerOutput = path.join(directory, 'worker.log');
 	await fs.writeFile(file, `import test from ${JSON.stringify(entry)};
 import {registerSharedWorker} from ${JSON.stringify(pluginEntry)};
 const shared = registerSharedWorker({filename: ${JSON.stringify(sharedWorker)}, supportedProtocols: ['ava-4']});
@@ -156,7 +172,7 @@ const target = t => { console.error('selected callback'); t.true(shared.currentl
 test('selected test', target);
 test('other test', t => { console.error('other callback'); t.pass(); });
 `);
-	const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--interactive', '--no-color', 'test.mjs'], {
+	const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--interactive', '--no-color', '--write-worker-stderr=worker.log', 'test.mjs'], {
 		cwd: directory, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', terminal], reject: false,
 	});
 	t.teardown(() => child.kill('SIGKILL'));
@@ -208,10 +224,11 @@ test('other test', t => { console.error('other callback'); t.pass(); });
 	socket.send(JSON.stringify({id: 2, method: 'Runtime.runIfWaitingForDebugger'}));
 	const stop = await paused;
 	t.is(stop.params.callFrames[0].functionName, 'target');
-	t.is((stderr.match(/selected callback/g) ?? []).length, 1);
-	t.is((stderr.match(/other callback/g) ?? []).length, 1);
+	t.is((stderr.match(/selected callback/g) ?? []).length, 0);
+	t.is((stderr.match(/other callback/g) ?? []).length, 0);
+	await waitForFileCount(workerOutput, 'other callback', 1);
 	socket.send(JSON.stringify({id: 3, method: 'Debugger.resume'}));
-	while ((stderr.match(/selected callback/g) ?? []).length < 2) {
+	while ((stderr.match(/selected callback/g) ?? []).length === 0) {
 		await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
 	}
 
@@ -221,8 +238,10 @@ test('other test', t => { console.error('other callback'); t.pass(); });
 	child.stdin.write('q');
 	const result = await child;
 	t.is(result.exitCode, 0);
-	t.is((result.stderr.match(/selected callback/g) ?? []).length, 2);
-	t.is((result.stderr.match(/other callback/g) ?? []).length, 1);
+	t.is((result.stderr.match(/selected callback/g) ?? []).length, 1);
+	t.is((result.stderr.match(/other callback/g) ?? []).length, 0);
+	const captured = await waitForFileCount(workerOutput, 'selected callback', 2);
+	t.is((captured.match(/other callback/g) ?? []).length, 1);
 });
 
 runTest('enabling watch observes changes during the active ordinary run', async t => {
@@ -230,6 +249,7 @@ runTest('enabling watch observes changes during the active ordinary run', async 
 	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-interactive-watch-'));
 	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
 	const file = path.join(directory, 'test.mjs');
+	const workerOutput = path.join(directory, 'worker.log');
 	const source = `import test from ${JSON.stringify(entry)};
 test('transition target', async t => {
 	console.error('watch transition run');
@@ -238,7 +258,7 @@ test('transition target', async t => {
 });
 `;
 	await fs.writeFile(file, source);
-	const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--interactive', '--no-color', 'test.mjs'], {
+	const child = execaNode(path.join(root, 'entrypoints/cli.js'), ['--interactive', '--no-color', '--write-worker-stderr=worker.log', 'test.mjs'], {
 		cwd: directory, env: {AVA_FORCE_CI: 'not-ci'}, nodeOptions: ['--import', terminal], reject: false,
 	});
 	t.teardown(() => child.kill('SIGKILL'));
@@ -270,13 +290,11 @@ test('transition target', async t => {
 	await fs.writeFile(file, `${source}\n// change during the ordinary run\n`);
 	await waitFor('Detected change in test.mjs');
 	output = '';
-	while ((stderr.match(/watch transition run/g) ?? []).length < 2) {
-		await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
-	}
+	await waitForFileCount(workerOutput, 'watch transition run', 2);
 
 	await waitFor('r rerun');
 	child.stdin.write('q');
 	const result = await child;
 	t.is(result.exitCode, 0);
-	t.is((result.stderr.match(/watch transition run/g) ?? []).length, 2);
+	t.is((result.stderr.match(/watch transition run/g) ?? []).length, 0);
 });

@@ -1,6 +1,8 @@
 import {Buffer} from 'node:buffer';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import {fileURLToPath} from 'node:url';
@@ -22,6 +24,9 @@ const interactiveTerminal = new URL('fixtures/interactive-terminal.js', import.m
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const outputFixture = fileURLToPath(new URL('fixtures/output-stream.js', import.meta.url));
 const rawOutputFixture = fileURLToPath(new URL('fixtures/raw-output.js', import.meta.url));
+const workerOutputExitFixture = fileURLToPath(new URL('fixtures/worker-output-exit.js', import.meta.url));
+const workerOutputInheritedFixture = fileURLToPath(new URL('fixtures/worker-output-inherited.js', import.meta.url));
+const workerOutputWriteError = new URL('fixtures/worker-output-write-error.js', import.meta.url).href;
 const timeoutOutputFixture = fileURLToPath(new URL('fixtures/output-timeout.js', import.meta.url));
 const pendingOutputFixture = fileURLToPath(new URL('fixtures/output-pending.js', import.meta.url));
 const timeoutRunningFixture = fileURLToPath(new URL('fixtures/timeout-running.js', import.meta.url));
@@ -70,12 +75,80 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 }
 
 for (const workerArgs of [[], ['--no-worker-threads']]) {
-	test(`redirected worker output is preserved in full (${workerArgs.length > 0 ? 'process' : 'thread'})`, async t => {
-		const {stdout, stderr} = await run([...workerArgs, rawOutputFixture], root);
+	test(`saves complete separate worker streams (${workerArgs.length > 0 ? 'process' : 'thread'})`, async t => {
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-worker-output-'));
+		t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+		const out = path.join(directory, 'stdout');
+		const errorOutput = path.join(directory, 'stderr');
+		await fs.writeFile(out, 'old stdout');
+		await fs.writeFile(errorOutput, 'old stderr');
+		const {stdout, stderr} = await run([...workerArgs, `--write-worker-stdout=${out}`, `--write-worker-stderr=${errorOutput}`, rawOutputFixture], root);
 		t.true(stdout.includes('PASS 1 passed'));
-		t.is(stderr.length, 200_000);
-		t.is((stderr.match(/a/g) ?? []).length, 100_000);
-		t.is((stderr.match(/b/g) ?? []).length, 100_000);
+		t.true(stdout.includes('134464 preceding bytes omitted'));
+		t.true(stdout.includes('Worker stdout & stderr'));
+		t.true(stdout.indexOf('Worker stdout & stderr') < stdout.indexOf('Summary'));
+		t.is(stderr, '');
+		t.is(await fs.readFile(out, 'utf8'), 'a'.repeat(100_000));
+		t.is(await fs.readFile(errorOutput, 'utf8'), 'b'.repeat(100_000));
+	});
+}
+
+test('writes both worker streams to the same file, including with TAP', async t => {
+	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-worker-output-'));
+	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+	const output = path.join(directory, 'output');
+	const alias = path.join(directory, 'alias');
+	await fs.writeFile(output, 'old output');
+	await fs.link(output, alias);
+	const {stdout} = await run(['--tap', `--write-worker-stdout=${output}`, `--write-worker-stderr=${alias}`, rawOutputFixture], root);
+	const captured = await fs.readFile(output, 'utf8');
+	t.true(stdout.startsWith('TAP version 13'));
+	t.is(captured.length, 200_000);
+	t.is((captured.match(/a/g) ?? []).length, 100_000);
+	t.is((captured.match(/b/g) ?? []).length, 100_000);
+});
+
+test('fails before running tests when an output file cannot be opened', async t => {
+	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-worker-output-'));
+	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+	const output = path.join(directory, 'output');
+	await fs.writeFile(output, 'keep this');
+	const result = await execaNode(cli, [
+		`--write-worker-stdout=${output}`, `--write-worker-stderr=${path.join(directory, 'missing', 'output')}`, rawOutputFixture,
+	], {cwd: root, env: {AVA_FORCE_CI: 'not-ci'}, reject: false});
+	t.is(result.exitCode, 1);
+	t.true(result.stderr.includes('Could not open worker output file'));
+	t.false(result.stdout.includes('PASS'));
+	t.is(await fs.readFile(output, 'utf8'), 'keep this');
+});
+
+test('exits with an error when saving worker output fails', async t => {
+	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-worker-output-'));
+	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+	const output = path.join(directory, 'output');
+	await fs.writeFile(output, '');
+	const result = await execaNode(cli, [`--write-worker-stdout=${output}`, rawOutputFixture], {
+		cwd: root,
+		env: {AVA_FORCE_CI: 'not-ci', AVA_TEST_WORKER_OUTPUT: output},
+		nodeOptions: ['--import', workerOutputWriteError],
+		reject: false,
+	});
+	t.is(result.exitCode, 1);
+	t.true(result.stderr.includes('Could not write worker output file: simulated disk full'), result.stderr);
+});
+
+for (const workerArgs of [[], ['--no-worker-threads']]) {
+	test(`captures output flushed immediately before a worker exits (${workerArgs.length > 0 ? 'process' : 'thread'})`, async t => {
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-worker-output-'));
+		t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+		const output = path.join(directory, 'output');
+		const result = await execaNode(cli, [
+			...workerArgs, `--write-worker-stdout=${output}`, workerOutputExitFixture,
+		], {cwd: root, env: {AVA_FORCE_CI: 'not-ci'}, reject: false});
+		t.is(result.exitCode, 1);
+		const captured = await fs.readFile(output);
+		t.is(captured.length, 2 * 1024 * 1024);
+		t.true(captured.equals(Buffer.alloc(2 * 1024 * 1024, 0x78)));
 	});
 }
 
@@ -88,6 +161,21 @@ test('drains inherited worker output before finishing a TAP run', async t => {
 	t.is(result.exitCode, 1);
 	t.is(result.stderr, 'late output');
 	t.true(result.stdout.includes('1..'));
+});
+
+test('saves inherited worker output after the worker process exits', async t => {
+	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-worker-output-'));
+	t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
+	const output = path.join(directory, 'output');
+	const result = await execaNode(cli, [
+		'--no-worker-threads', `--write-worker-stdout=${output}`, workerOutputInheritedFixture,
+	], {
+		cwd: root, env: {AVA_FORCE_CI: 'not-ci'}, reject: false, timeout: 8000,
+	});
+	t.is(result.exitCode, 1);
+	t.is(await fs.readFile(output, 'utf8'), 'late output');
+	t.true(result.stdout.includes('late output'));
+	t.true(result.stdout.indexOf('late output') < result.stdout.indexOf('Summary'));
 });
 
 test('TAP retains attributed and unattributed stream output as comments', async t => {
@@ -171,22 +259,6 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 	});
 }
 
-test('closing a worker-output pipe does not crash AVA', async t => {
-	const child = spawn(process.execPath, [cli, rawOutputFixture], {
-		cwd: root, env: {...process.env, AVA_FORCE_CI: 'not-ci'}, stdio: ['ignore', 'pipe', 'pipe'],
-	});
-	t.teardown(() => {
-		if (child.exitCode === null && child.signalCode === null) {
-			child.kill('SIGKILL');
-		}
-	});
-	child.stdout.resume();
-	child.stderr.once('data', () => child.stderr.destroy());
-	const [code, signal] = await once(child, 'close', {signal: AbortSignal.timeout(8000)});
-	t.is(signal, null);
-	t.is(code, 0);
-});
-
 for (const {title, args, visible} of [
 	{title: '--no-verbose', args: ['--no-verbose'], visible: false},
 	{title: 'configured verbose', args: [], visible: true},
@@ -243,7 +315,7 @@ for (const watching of [false, true]) {
 
 		const result = await child;
 		t.is(result.exitCode, 1);
-		t.true(result.stderr.includes('worker output marker'));
+		t.true(result.stdout.includes('worker output marker'));
 		t.is((result.stdout.match(/Resume with:/g) ?? []).length, 1);
 		const resume = result.stdout.replaceAll('\r\n', '\n').split('\n').find(line => line.includes('Resume with:'));
 		t.true(resume.includes('Resume with: pnpm exec ava'));
@@ -437,12 +509,8 @@ for (const watching of [false, true]) {
 		t.teardown(() => child.kill('SIGKILL'));
 
 		let output = '';
-		let stderr = '';
 		child.stdout.on('data', chunk => {
 			output += chunk.toString();
-		});
-		child.stderr.on('data', chunk => {
-			stderr += chunk.toString();
 		});
 		const waitFor = async text => {
 			while (!output.includes(text)) {
@@ -463,16 +531,14 @@ for (const watching of [false, true]) {
 		await waitFor('✓ slow interactive test');
 		output = '';
 		await waitFor('◌ slow interactive test');
-		while ((stderr.match(/worker output marker/g) ?? []).length < 2) {
-			await once(child.stderr, 'data', {signal: AbortSignal.timeout(8000)}); // eslint-disable-line no-await-in-loop
-		}
-
+		child.stdin.write('o');
+		await waitFor('worker output marker');
 		child.stdin.write('q');
 		const result = await child;
 		t.is(result.exitCode, 0);
 		t.true(result.stdout.includes('\u{1B}[?1049l'));
-		t.true(result.stderr.includes('worker output marker'));
-		t.true((result.stdout.match(/pending log marker/g) ?? []).length >= 2);
+		t.true(result.stdout.includes('worker output marker'));
+		t.true(result.stdout.includes('pending log marker'));
 	});
 }
 
@@ -509,6 +575,6 @@ for (const watching of [false, true]) {
 		const result = await child;
 		t.is(result.exitCode, 0);
 		t.false(result.stdout.includes('tests were pending'));
-		t.true(result.stderr.includes('worker output marker'));
+		t.true(result.stdout.includes('worker output marker'));
 	});
 }

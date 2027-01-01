@@ -106,8 +106,8 @@ test('shows the byte-exact elided count for the unattributed output tail', t => 
 	results.observe({type: 'worker-stdout', testFile: '/one.js', chunk: Buffer.alloc(outputTailLimit + 7, 0x61)});
 	reporter.results = results;
 	const lines = screen.outputLines().map(line => line.text);
-	t.true(lines.some(line => line.includes('7 preceding bytes elided')));
-	t.true(lines.some(line => line.includes('Rerun with redirected output')));
+	t.true(lines.some(line => line.includes('7 preceding bytes omitted')));
+	t.true(lines.some(line => line.includes('--write-worker-stdout')));
 	t.is(lines.at(-1).length, outputTailLimit);
 });
 
@@ -454,15 +454,14 @@ test('restores only the retained worker output', t => {
 	t.teardown(() => screen.close());
 	const chunks = [Buffer.alloc(outputTailLimit + 10, 0x61), Buffer.from('stderr\n')];
 	for (const chunk of chunks) {
-		reporter.results.observe({type: 'worker-stdout', testFile: '/one.js', chunk});
-		reporter.stdStream.write(chunk);
+		reporter.consumeStateChange({type: 'worker-stdout', testFile: '/one.js', chunk});
 	}
 
 	t.is(std, '');
 	screen.close();
-	t.is(std, 'a'.repeat(outputTailLimit - 7) + 'stderr\n');
-	t.true(report.includes('17 preceding bytes elided'));
-	t.false(report.includes('stderr'));
+	t.is(std, '');
+	t.true(report.includes('a'.repeat(outputTailLimit - 7) + 'stderr\n'));
+	t.true(report.includes('17 preceding bytes omitted'));
 });
 
 test('restores current results rather than earlier formatted output', t => {

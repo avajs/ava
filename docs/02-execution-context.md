@@ -48,7 +48,7 @@ test('connects', async t => {
 
 Each write is associated with the test or hook whose async context made it, not the context in which the stream was created. A stream can therefore be shared across concurrent tests. Writes made after a test or hook finishes remain associated with it until the worker exits. Writes outside a test or hook are shown separately as unattributed output. Labels must be nonempty strings.
 
-AVA does not intercept `process.stdout.write()` or `process.stderr.write()`; ordinary output remains unattributed. The default reporter writes it to standard error after the report, or immediately while debugging.
+AVA does not intercept `process.stdout.write()` or `process.stderr.write()`; ordinary output remains unattributed. The default reporter shows a bounded tail before the summary, or writes it to standard error immediately while debugging. See [the CLI documentation](05-command-line.md) for saving complete worker output.
 
 ## `t.plan(count)`
 

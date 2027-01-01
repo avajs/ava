@@ -32,6 +32,7 @@ test('test title should be normalized in stdout', async t => {
 			cwd,
 			env: {
 				AVA_FORCE_CI: 'not-ci',
+				NODE_NO_WARNINGS: '1',
 			},
 		});
 

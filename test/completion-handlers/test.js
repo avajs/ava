@@ -1,15 +1,15 @@
 import test from '@ava/test';
 
-import {cleanOutput, fixture} from '../helpers/exec.js';
+import {fixture} from '../helpers/exec.js';
 
 test('runs a single completion handler', async t => {
 	const result = await fixture(['one.js']);
-	t.is(cleanOutput(result.stderr), 'one');
+	t.true(result.stdout.replaceAll('\r\n', '\n').includes('\none\n'));
 });
 
 test('runs multiple completion handlers in registration order', async t => {
 	const result = await fixture(['two.js']);
-	t.deepEqual(cleanOutput(result.stderr).split('\n'), ['one', 'two']);
+	t.true(result.stdout.replaceAll('\r\n', '\n').includes('\none\ntwo\n'));
 });
 
 test('completion handlers may exit the process', async t => {
