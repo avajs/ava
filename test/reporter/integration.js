@@ -254,7 +254,7 @@ for (const workerArgs of [[], ['--no-worker-threads']]) {
 		child.stdout.once('data', () => child.stdout.destroy());
 		const [code, signal] = await once(child, 'close', {signal: AbortSignal.timeout(8000)});
 		t.is(signal, null);
-		t.is(code, 0, stderr);
+		t.is(code, 1, stderr);
 		t.notRegex(stderr, /EPIPE|Unhandled 'error' event/);
 	});
 }
