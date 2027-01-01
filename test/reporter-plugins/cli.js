@@ -1,15 +1,22 @@
-import {mkdir, writeFile} from 'node:fs/promises';
+import {once} from 'node:events';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
+import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 
 import test from '@ava/test';
+import {execaNode} from 'execa';
 import {temporaryDirectoryTask} from 'tempy';
 
+import {available as watchAvailable} from '../../lib/watcher.js';
 import {fixture, resolveFixtureDirectory, spawnFixture} from '../helpers/exec.js';
 
 const cwd = resolveFixtureDirectory();
 const monitor = pathToFileURL(path.join(cwd, 'monitor.js')).href;
+const cli = new URL('../../entrypoints/cli.js', import.meta.url);
+const entry = new URL('../../entrypoints/main.js', import.meta.url).href;
+const terminal = new URL('../reporter/fixtures/interactive-terminal.js', import.meta.url).href;
 const subprocessTimeout = 60_000;
 
 const run = (args, scenario, options = {}) => fixture(args, {
@@ -116,20 +123,196 @@ test('a plugin crash without a stdout claim aborts the CLI run', async t => {
 	t.false(stderr.includes('flush timed out'));
 });
 
-test('watch rejects active plugins even without a stdout claim', async t => {
-	const {exitCode, stderr, timedOut} = await run(['--tap', '--watch', 'pending.js'], 'no-stdout', {
-		timeout: 5000,
-		env: {
-			AVA_FORCE_CI: 'not-ci',
-			AVA_SIMULATE_TTY: 'all',
-			FORCE_COLOR: '0',
-			PLUGIN_TEST_SCENARIO: 'no-stdout',
-		},
+test('interactive mode rejects a plugin claiming stdout', async t => {
+	const {exitCode, stderr} = await execaNode(cli, ['--tap', '--interactive', 'basic.js'], {
+		cwd, env: {AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '0', PLUGIN_TEST_SCENARIO: 'normal'},
+		nodeOptions: ['--import', monitor, '--import', terminal], reject: false,
 	});
-	t.false(timedOut);
 	t.is(exitCode, 1);
-	t.regex(stderr, /Watch mode is unavailable when plugins are enabled/);
+	t.regex(stderr, /Interactive mode is unavailable when a reporter plugin claims stdout/);
 });
+
+for (const mode of ['interactive', 'watch']) {
+	test.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} works with a notice-only plugin`, async t => {
+		const child = execaNode(cli, ['--tap', `--${mode}`, '--no-color', 'basic.js'], {
+			cwd, env: {AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '0', PLUGIN_TEST_SCENARIO: 'notice-only'},
+			nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: 5000,
+		});
+		t.teardown(() => {
+			if (child.exitCode === null) {
+				child.kill('SIGKILL');
+			}
+		});
+		let output = '';
+		const signal = AbortSignal.timeout(4000);
+		while (!output.includes('✦ 1 passed')) {
+			const [chunk] = await once(child.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
+			output += chunk;
+		}
+
+		child.stdin.write('n');
+		while (!output.includes('Notice-only plugin is ready')) {
+			const [chunk] = await once(child.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
+			output += chunk;
+		}
+
+		t.true(output.includes('Notice-only plugin is ready'), output);
+		child.stdin.write('nq');
+		const result = await child;
+		t.is(result.exitCode, 0, result.stderr);
+	});
+}
+
+for (const [mode, scenario] of [
+	['interactive', 'no-stdout'],
+	['watch', 'no-stdout'],
+	['interactive', 'passive-end-failure'],
+	['watch', 'passive-end-failure'],
+]) {
+	test.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} handles a plugin failure during the initial run (${scenario})`, async t => {
+		const {exitCode, stderr, timedOut} = await execaNode(cli, ['--tap', `--${mode}`, 'basic.js'], {
+			cwd, env: {AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '0', PLUGIN_TEST_SCENARIO: scenario},
+			nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: 5000,
+		});
+		t.false(timedOut);
+		t.is(exitCode, 1, stderr);
+		t.regex(stderr, /Plugin tap: observation failed/);
+		t.is((stderr.match(/Plugin tap: observation failed/g) ?? []).length, 1, stderr);
+		t.notRegex(stderr, /AggregateError|BroadcastChannel is closed|UnhandledPromiseRejection|node:internal/);
+	});
+}
+
+for (const [mode, scenario] of [
+	['interactive', 'passive'],
+	['watch', 'passive'],
+	['on-demand', 'passive'],
+	['interactive', 'passive-failure'],
+	['watch', 'passive-failure'],
+	['interactive', 'passive-stream-failure'],
+	['watch', 'passive-stream-failure'],
+	['interactive', 'passive-idle-failure'],
+	['watch', 'passive-idle-failure'],
+]) {
+	test.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} supports an unclaimed reporter across reruns (${scenario})`, async t => {
+		t.timeout(20_000);
+		await temporaryDirectoryTask(async directory => {
+			const trace = path.join(directory, 'plugin-trace.log');
+			const project = path.join(directory, 'project');
+			const testFile = path.join(project, 'test.mjs');
+			const source = `import test from ${JSON.stringify(entry)};\ntest('example', async t => {
+	await new Promise(resolve => setTimeout(resolve, 300));
+	t.pass();
+});\n`;
+			await mkdir(project);
+			await writeFile(trace, '');
+			await writeFile(testFile, source);
+			const child = execaNode(cli, ['--tap', ...mode === 'on-demand' ? [] : [`--${mode}`], '--no-color', 'test.mjs'], {
+				cwd: project,
+				env: {
+					AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '0', PLUGIN_TEST_SCENARIO: scenario, PLUGIN_TEST_TRACE: trace,
+				},
+				nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: 12_000,
+			});
+			t.teardown(() => {
+				if (child.exitCode === null) {
+					child.kill('SIGKILL');
+				}
+			});
+			let stderr = '';
+			let stdout = '';
+			child.stdout.on('data', chunk => {
+				stdout += chunk;
+			});
+			child.stderr.on('data', chunk => {
+				stderr += chunk;
+			});
+			const readMessages = async () => {
+				const text = await readFile(trace, 'utf8');
+				return text.split('\n').filter(Boolean).map(line => JSON.parse(line));
+			};
+
+			const waitFor = async (type, runId) => {
+				for (let attempt = 0; attempt < 200; attempt++) {
+					const messages = await readMessages(); // eslint-disable-line no-await-in-loop
+					if (messages.some(message => message.type === type && message.runId === runId)) {
+						return;
+					}
+
+					await delay(25); // eslint-disable-line no-await-in-loop
+				}
+
+				throw new Error(`Timed out waiting for ${type} ${runId}: ${stderr}`);
+			};
+
+			const waitForSummary = async (summary = '✦ 1 passed') => {
+				for (let attempt = 0; attempt < 200; attempt++) {
+					if (stdout.includes(summary)) {
+						return;
+					}
+
+					await delay(25); // eslint-disable-line no-await-in-loop
+				}
+
+				throw new Error(`Timed out waiting for the summary: ${stdout}\n${stderr}`);
+			};
+
+			if (mode === 'on-demand') {
+				await waitFor('run-start', 1);
+				child.stdin.write('i');
+			}
+
+			await waitFor('run-end', 1);
+			if (mode === 'on-demand') {
+				t.true(stdout.includes('\u{1B}[?1049h'), stdout);
+			}
+
+			if (scenario === 'passive-idle-failure') {
+				const result = await child;
+				t.is(result.exitCode, 1, result.stderr);
+				t.regex(result.stderr, /Plugin tap: observation failed while idle/);
+				t.notRegex(result.stderr, /AggregateError|BroadcastChannel is closed|UnhandledPromiseRejection|node:internal/);
+				return;
+			}
+
+			await waitForSummary();
+			await delay(50);
+			stdout = '';
+			if (mode === 'watch' && scenario !== 'passive-failure') {
+				await delay(150);
+				const changedSource = scenario === 'passive' ? source.replace('t.pass()', 't.fail()') : source;
+				await writeFile(testFile, `${changedSource}\n// Trigger a watch rerun.\n`);
+			} else {
+				child.stdin.write('r');
+			}
+
+			if (scenario === 'passive-failure') {
+				const result = await child;
+				t.is(result.exitCode, 1, result.stderr);
+				t.regex(result.stderr, /Plugin tap: observation failed during rerun/);
+				t.notRegex(result.stderr, /UnhandledPromiseRejection|BroadcastChannel is closed/);
+				return;
+			}
+
+			await waitFor('run-end', 2);
+			await waitForSummary(mode === 'watch' && scenario === 'passive' ? '✦ 1 failed' : undefined);
+			child.stdin.write('q');
+			const result = await child;
+			t.is(result.exitCode, scenario === 'passive-stream-failure' ? 1 : 0, result.stderr);
+			if (scenario === 'passive-stream-failure') {
+				t.regex(result.stderr, /Plugin tap: observation failed at stream end/);
+				t.notRegex(result.stderr, /AggregateError|BroadcastChannel is closed|UnhandledPromiseRejection|node:internal/);
+			}
+
+			const messages = await readMessages();
+			t.deepEqual(messages.filter(message => ['run-start', 'run-end', 'end-of-stream'].includes(message.type))
+				.map(({type, runId}) => [type, runId]), [
+				['run-start', 1], ['run-end', 1], ['run-start', 2], ['run-end', 2], ['end-of-stream', undefined],
+			]);
+			t.deepEqual(messages.filter(message => message.type === 'run-end').map(message => message.suggestedExitCode),
+				[0, mode === 'watch' && scenario === 'passive' ? 1 : 0]);
+		});
+	});
+}
 
 test('undeclared namespaced flags load the plugin then fail parsing', async t => {
 	const {exitCode, stdout, stderr} = await run(['--tap-extra=value', '--tap-unknown'], 'normal');

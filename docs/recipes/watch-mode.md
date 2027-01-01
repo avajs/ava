@@ -16,7 +16,7 @@ The TAP reporter and the legacy `ava debug --watch` combination are unavailable.
 
 ## Requirements
 
-Watch mode requires terminal stdin and stdout. Piped input and redirected stdout are unsupported. CI and active plugins are unsupported.
+Watch mode requires terminal stdin and stdout. Piped input and redirected stdout are unsupported. CI and reporter plugins that claim stdout are unsupported.
 
 AVA uses `fs.watch()`. Support for `recursive` mode is required. Note that this has only become available on Linux since Node.js 20. [Other caveats apply](https://nodejs.org/api/fs.html#caveats), for example this won't work well on network filesystems and Docker host mounts.
 

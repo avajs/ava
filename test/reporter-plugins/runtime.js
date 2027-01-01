@@ -75,6 +75,21 @@ test('negotiates, isolates configure flags, and drains worker output before fini
 	t.is(errors(), 'y'.repeat(256 * 1024));
 });
 
+test('keeps a plugin active across runs until the stream ends', async t => {
+	const {host, output} = setup(t, 'passive');
+	await start(host);
+	host.publish({type: 'run-start', runId: 1, plan: {}});
+	await host.finish(end, {endStream: false});
+	t.false(output().includes('"type":"end-of-stream"'));
+	host.publish({type: 'run-start', runId: 2, plan: {}});
+	await host.finish({...end, runId: 2}, {endStream: false});
+	await host.finish();
+	const messages = output().split('\n').filter(Boolean).slice(1).map(line => JSON.parse(line));
+	t.deepEqual(messages.map(({type, runId}) => [type, runId]), [
+		['run-start', 1], ['run-end', 1], ['run-start', 2], ['run-end', 2], ['end-of-stream', undefined],
+	]);
+});
+
 for (const [scenario, message] of [
 	['import-error', /plugin import failed/],
 	['unsupported', /not compatible.*sample@1\.0\.0/],
