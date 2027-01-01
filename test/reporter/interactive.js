@@ -1461,9 +1461,9 @@ test('notice indicator clears on review while notices remain available', t => {
 	t.true(lines.some(line => line.includes(`${figures.info} sample: Run warning`)));
 	t.true(lines.some(line => line.includes(`${figures.cross} Core notice`)));
 	t.false(lines.some(line => line.includes('session ·') || line.includes('run ·') || line.includes('ava:')));
-	t.is(reporter.notices.items.size, 3);
+	t.is(reporter.notices.size, 3);
 	press(screen, 'd', {});
-	t.is(reporter.notices.items.size, 3);
+	t.is(reporter.notices.size, 3);
 	press(screen, '', {name: 'escape'});
 	reporter.notices.startRun(2);
 	reporter.notices.publish({

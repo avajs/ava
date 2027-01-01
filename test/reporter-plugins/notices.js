@@ -45,14 +45,14 @@ test('plugins publish scoped notices during runs with trusted sources and stable
 	host.publish({type: 'event', runId: 1, event: {testFile: '/project/test.js'}});
 	await host.finish(end);
 	t.deepEqual(published, ['Startup notice', 'Waiting for service', 'Service ready', 'File notice']);
-	const retained = notices.items.values().toArray();
+	const retained = notices.values().toArray();
 	t.true(retained.every(notice => notice.source === 'sample'));
 	t.is(retained.length, 3);
 	t.deepEqual(retained[1].scope, {type: 'run', runId: 1});
 	t.deepEqual(retained[2].scope, {type: 'file', runId: 1, testFile: '/project/test.js'});
 	t.is(retained[2].level, 'error');
 	notices.startRun(2);
-	t.is(notices.items.size, 1);
+	t.is(notices.size, 1);
 });
 
 test('notice-only plugins activate and flush without claiming stdout or observing tests', async t => {

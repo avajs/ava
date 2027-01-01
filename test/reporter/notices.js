@@ -52,14 +52,14 @@ test('deduplicates notices, replaces them in place, and distinguishes sources', 
 		id: 'service', source: 'sample', level: 'info', message: 'Starting',
 	};
 	notices.publish(item);
-	const retained = notices.items.values().next().value;
+	const retained = notices.values().next().value;
 	notices.publish(item);
 	notices.publish({...item, level: 'warning', message: 'Retrying'});
 	notices.publish({...item, source: 'other'});
 	t.deepEqual(events, ['published', 'published', 'published']);
-	t.is(notices.items.values().next().value, retained);
+	t.is(notices.values().next().value, retained);
 	t.is(retained.message, 'Retrying');
-	t.is(notices.items.size, 2);
+	t.is(notices.size, 2);
 });
 
 test('expires run and file notices but retains session notices across reruns', t => {
@@ -69,10 +69,10 @@ test('expires run and file notices but retains session notices across reruns', t
 	notices.startRun(1);
 	notices.publish({...base, id: 'run', scope: {type: 'run', runId: 1}});
 	notices.publish({...base, id: 'file', scope: {type: 'file', runId: 1, testFile: '/project/test.js'}});
-	t.is(notices.items.size, 3);
+	t.is(notices.size, 3);
 	notices.startRun(2);
 	notices.publish({...base, id: 'late', scope: {type: 'run', runId: 1}});
-	t.deepEqual(notices.items.values().map(notice => notice.id).toArray(), ['session']);
+	t.deepEqual(notices.values().map(notice => notice.id).toArray(), ['session']);
 	t.throws(() => notices.publish({...base, id: 'invalid', scope: {type: 'file', runId: 2, testFile: 'test.js'}}), {message: 'Invalid notice scope'});
 	t.throws(() => notices.publish({...base, id: 'invalid', level: 'fatal'}), {message: 'Invalid notice'});
 });
@@ -91,7 +91,7 @@ test('tracks viewed notices across reruns and marks changed or new notices unrea
 	t.is(notices.unreadCount, 1);
 	notices.markViewed();
 	t.is(notices.unreadCount, 0);
-	t.is(notices.items.size, 1);
+	t.is(notices.size, 1);
 	notices.startRun(2);
 	notices.publish({...notice, scope: {type: 'run', runId: 2}});
 	t.is(notices.unreadCount, 0);
@@ -100,7 +100,7 @@ test('tracks viewed notices across reruns and marks changed or new notices unrea
 	notices.publish({...notice, id: 'other'});
 	t.is(notices.unreadCount, 3);
 	t.deepEqual(events, ['published', 'viewed', 'reset', 'published', 'published', 'published', 'published']);
-	t.is(notices.items.size, 3);
+	t.is(notices.size, 3);
 });
 
 test('prints notices safely around terminal progress without changing test counts', t => {
@@ -208,7 +208,7 @@ test('prints notices before interaction and after the restored summary', t => {
 	notices.publish({
 		id: 'startup', source: 'ava', level: 'info', message: 'Startup notice',
 	});
-	reporter.writeNotice(notices.items.values().next().value);
+	reporter.writeNotice(notices.values().next().value);
 	const screen = new Interactive({
 		reporter, stdin: {}, stdout: stream, onAction() {},
 	});
@@ -265,7 +265,7 @@ test('prints notices after the final summary when leaving during a run', t => {
 	notices.publish({
 		id: 'startup', source: 'ava', level: 'info', message: 'Startup',
 	});
-	reporter.writeNotice(notices.items.values().next().value);
+	reporter.writeNotice(notices.values().next().value);
 	const screen = new Interactive({
 		reporter, stdin: {}, stdout: stream, onAction() {},
 	});
