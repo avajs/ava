@@ -5,7 +5,8 @@ import process from 'node:process';
 import test from '../../../entrypoints/main.js';
 
 test('exits with a subprocess still writing', async () => {
-	const child = spawn(process.execPath, ['-e', 'process.send("ready"); setTimeout(() => process.stdout.write("late output"), 250)'], {
+	const child = spawn(process.execPath, ['-e', 'process.on("disconnect", () => setTimeout(() => process.stdout.write("late output"), 250)); process.send("ready")'], {
+		detached: true,
 		stdio: ['ignore', 'inherit', 'ignore', 'ipc'],
 	});
 	child.unref();

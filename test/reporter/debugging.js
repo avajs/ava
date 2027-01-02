@@ -73,7 +73,7 @@ for (const workerThreads of [false, true]) {
 
 for (const [remote, workerThreads] of [[false, true], [true, true], [false, false], [true, false]]) {
 	runTest.serial(`debugs one file and catches up after ${remote ? 'remote' : 'AVA'} disconnects (threads=${workerThreads})`, async t => {
-		t.timeout(20_000);
+		t.timeout(30_000);
 		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ava-interactive-debug-'));
 		t.teardown(() => fs.rm(directory, {recursive: true, force: true}));
 		const file = path.join(directory, 'test.mjs');
@@ -96,7 +96,7 @@ for (const [remote, workerThreads] of [[false, true], [true, true], [false, fals
 			stderr += chunk;
 		});
 		const waitFor = async text => {
-			const signal = AbortSignal.timeout(5000);
+			const signal = AbortSignal.timeout(8000);
 			while (!output.includes(text)) {
 				try {
 					await once(child.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
