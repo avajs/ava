@@ -18,9 +18,10 @@ test('formats errors from ava.config.js', async t => {
 		lines.shift();
 	}
 
-	t.regex(lines[1], /Error loading ava\.config\.js:/);
-	t.is(lines[2], '');
-	t.regex(lines[3], /foo/);
+	t.is(lines[1], 'Error');
+	t.regex(lines[2], /Error loading ava\.config\.js:/);
+	t.is(lines[3], '');
+	t.regex(lines[4], /foo/);
 });
 
 test('works as expected when run from the package.json directory', async t => {

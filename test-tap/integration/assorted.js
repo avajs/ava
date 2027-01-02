@@ -97,7 +97,7 @@ test('--color enables formatting colors', t => {
 test('sets NODE_ENV to test when it is not set', t => {
 	execCli('node-env-test.js', {env: {}}, (error, stdout) => {
 		t.error(error);
-		t.match(stdout, /1 test passed/);
+		t.match(stdout, /PASS 1 passed/);
 		t.end();
 	});
 });
@@ -105,7 +105,7 @@ test('sets NODE_ENV to test when it is not set', t => {
 test('doesn’t set NODE_ENV when it is set', t => {
 	execCli('node-env-foo.js', {env: {NODE_ENV: 'foo'}}, (error, stdout) => {
 		t.error(error);
-		t.match(stdout, /1 test passed/);
+		t.match(stdout, /PASS 1 passed/);
 		t.end();
 	});
 });
@@ -133,7 +133,7 @@ test('reset-cache resets cache', t => {
 test('selects .js test files', t => {
 	execCli('js.js', (error, stdout) => {
 		t.error(error);
-		t.match(stdout, /1 test passed/);
+		t.match(stdout, /PASS 1 passed/);
 		t.end();
 	});
 });
@@ -141,7 +141,7 @@ test('selects .js test files', t => {
 test('load .mjs test files', t => {
 	execCli('mjs.mjs', (error, stdout) => {
 		t.error(error);
-		t.match(stdout, /1 test passed/);
+		t.match(stdout, /PASS 1 passed/);
 		t.end();
 	});
 });
@@ -149,7 +149,7 @@ test('load .mjs test files', t => {
 test('load .js test files as ESM modules', t => {
 	execCli('test.js', {dirname: 'fixture/pkg-type-module'}, (error, stdout) => {
 		t.error(error);
-		t.match(stdout, /1 test passed/);
+		t.match(stdout, /PASS 1 passed/);
 		t.end();
 	});
 });

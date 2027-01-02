@@ -46,13 +46,13 @@ test('select only one of two tests declared on same line', async t => {
 test('no test selected by line number', async t => {
 	const result = await t.throwsAsync(fixture(['line-numbers.js:6']));
 
-	t.snapshot(cleanOutput(result.stdout), 'fails with message');
+	t.snapshot(cleanOutput(result.stdout.replaceAll('\r\n', '\n')), 'fails with message');
 });
 
 test('parent call is not selected', async t => {
 	const result = await t.throwsAsync(fixture(['line-numbers.js:22']));
 
-	t.snapshot(cleanOutput(result.stdout), 'fails with message');
+	t.snapshot(cleanOutput(result.stdout.replaceAll('\r\n', '\n')), 'fails with message');
 });
 
 test('nested call is selected', async t => {

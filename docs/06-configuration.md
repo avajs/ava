@@ -53,7 +53,7 @@ Arguments passed to the CLI will always take precedence over the CLI options con
 - `environmentVariables`: specifies environment variables to be made available to the tests. The environment variables defined here override the ones from `process.env`
 - `serial`: if `true`, prevents parallel execution of tests within a file
 - `tap`: if `true`, enables the [TAP reporter](./05-command-line.md#tap-reporter)
-- `verbose`: if `true`, enables verbose output (though there currently non-verbose output is not supported)
+- `verbose`: if `true`, shows individual test results grouped by file; use `--no-verbose` to override it outside CI (CI always uses verbose human-readable output)
 - `snapshotDir`: specifies a fixed location for storing snapshot files. Use this if your snapshots are ending up in the wrong location
 - `extensions`: extensions of test files. Setting this overrides the default `["mjs", "js"]` value, so make sure to include those extensions in the list.
 - `require`: [extra modules to load before test files](#requiring-extra-modules)

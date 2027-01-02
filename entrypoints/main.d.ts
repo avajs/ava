@@ -1,3 +1,5 @@
+import type {Writable} from 'node:stream';
+
 import type {TestFn} from '../types/test-fn.js';
 
 export type * from '../types/assertions.js';
@@ -22,3 +24,11 @@ Completion handlers are invoked in order of registration. Results are not awaite
 */
 declare const registerCompletionHandler: (handler: () => void) => void;
 export {registerCompletionHandler};
+
+/**
+All output written to this stream is buffered, so use it judiciously.
+
+Writes are attributed to the test or hook whose async context calls `write()`.
+Output written outside a test or hook is unattributed.
+*/
+export declare function createOutputStream(label: string): Writable;

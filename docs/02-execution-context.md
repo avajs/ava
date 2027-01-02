@@ -30,6 +30,26 @@ When used in `test.afterEach()` or `test.afterEach.always()` postconditions, thi
 
 Log values contextually alongside the test result instead of immediately printing them to `stdout`. Behaves somewhat like `console.log`, but without support for placeholder tokens.
 
+## Labeled output streams
+
+All output written to a labeled stream is buffered, so use it judiciously.
+Use `createOutputStream(label)` when a logger or library needs a Node.js writable stream:
+
+```js
+import test, {createOutputStream} from 'ava';
+
+const output = createOutputStream('service');
+
+test('connects', async t => {
+	output.write('Connecting to the service\n');
+	t.pass();
+});
+```
+
+Each write is associated with the test or hook whose async context made it, not the context in which the stream was created. A stream can therefore be shared across concurrent tests. Writes made after a test or hook finishes remain associated with it until the worker exits. Writes outside a test or hook are shown separately as unattributed output. Labels must be nonempty strings.
+
+AVA does not intercept `process.stdout.write()` or `process.stderr.write()`; ordinary output remains unattributed. The default reporter shows a bounded tail before the summary, or writes it to standard error immediately while debugging. See [the CLI documentation](05-command-line.md) for saving complete worker output.
+
 ## `t.plan(count)`
 
 Plan how many assertions there are in the test. The test will fail if the actual assertion count doesn't match the number of planned assertions. See [assertion planning](./03-assertions.md#assertion-planning).

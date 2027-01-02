@@ -2,9 +2,9 @@
 
 Working notes for AVA's plugin model, not an official doc. The message and API shapes live in `types/plugin-protocol.d.ts` in the repository. The first iteration is implemented internally; there are no public plugin exports or third-party plugin configuration yet. The protocol identifier is `experimental` for now.
 
-Plugins will eventually subsume provider managers and shared workers. However the first plugin is the TAP reporter. Its renderer stays in `lib/reporters/tap.js` until it moves to its own package; the default-exported factory is in `lib/plugin-support/tap-plugin.js`. Keeping that thin entry separate preserves the existing class-based reporter tests. After that we can enable an agent plugin. It's a reporter, not a mere observer: it renders run output and notices for an agent to consume, and it doesn't (yet) control runs.
+Plugins will eventually subsume provider managers and shared workers. However the first plugin is the TAP reporter. Its renderer stays in `lib/reporter/tap.js` until it moves to its own package; the default-exported factory is in `lib/plugin-support/tap-plugin.js`. Keeping that thin entry separate preserves the existing class-based reporter tests. After that we can enable an agent plugin. It's a reporter, not a mere observer: it renders run output and notices for an agent to consume, and it doesn't (yet) control runs.
 
-The host and AVA-owned worker loader are `lib/plugin-support/reporter-host.js` and `lib/plugin-support/reporter-loader.js`. `lib/plugin-support/run-messages.js` adapts internal run plans, events and totals. New runtime, adapter and CLI tests live under `test/reporter-plugins/` and run with `pnpm exec ava`; the existing reporter tests are unchanged.
+The host and AVA-owned worker loader are `lib/plugin-support/reporter-host.js` and `lib/plugin-support/reporter-loader.js`. `lib/plugin-support/run-messages.js` adapts internal run plans, events and totals. Runtime, adapter and CLI tests live under `test/reporter-plugins/` and run with `pnpm exec test-ava`; TAP renderer tests remain under `test-tap/reporters/`.
 
 Only the first iteration is in `types/plugin-protocol.d.ts`. Things that are not in the types yet are marked *future* and collected under [Future direction](#future-direction).
 
@@ -70,7 +70,7 @@ A plugin's entry point is a function that receives `negotiateProtocol()`. It cal
    For inactivity, the loader sends the configure result and rejects negotiation immediately. The built-in worker channel delivers that result before the worker's exit event, so the host records inactivity without a separate acknowledgement. The host allows `finally` cleanup to finish, within the startup deadline, rather than immediately terminating the thread.
 
    Host-side startup failures (incompatible protocols, invalid declarations, conflicting claims or error diagnostics) use an internal `reject` message so pending negotiation rejects in the plugin too. Shutdown gives its cleanup the remainder of the startup deadline before forcing termination.
-7. **`ready` (first synchronization point).** The plugin calls `protocol.observe(handler)`. The loader subscribes to the broadcast channel, sends `ready` and calls `handler` with an iterator of run messages. AVA starts no output and runs nothing until every active plugin has. This matters because broadcast channels don't replay messages for late subscribers, and it means plugins that need to prepare something first (open a file, say) can do so before calling `observe()`. A plugin that never calls it is caught by the startup timeout.
+7. **`ready` (first synchronization point).** A reporter plugin calls `protocol.observe(handler)`. The loader subscribes to the broadcast channel, sends `ready` and calls `handler` with an iterator of run messages. AVA starts no output and runs nothing until every active plugin is ready. This matters because broadcast channels don't replay messages for late subscribers, and it means reporters that need to prepare something first (open a file, say) can do so before calling `observe()`. A reporter that never calls it is caught by the startup timeout. A plugin with no reporter capability becomes ready automatically after activation; it can publish notices without observing test messages or claiming stdout.
 
 ### Capabilities and protocol typing
 
@@ -119,16 +119,28 @@ Output ordering is a separate matter. A plugin writes through its worker's `proc
 
 ## Notices
 
-Today's informational messages (JSON config ignored, "Using configuration from…", debug timeout disabled, experiments enabled) are `console.log` calls in `lib/cli.js`, so they go to stdout. Only the experiments one is suppressed for `--tap`. Worker stdout and stderr already go to stderr (`stdStream` in `lib/cli.js`), and fatal errors go to stderr via `exit()`.
+Core informational messages (JSON config ignored, "Using configuration from…", debug timeout disabled, experiments enabled) now use the shared `Notices` store in `lib/notices.js`. Plugin `warning` diagnostics from `configure()` use it too; configuration `error` diagnostics remain fatal startup errors.
 
-The plan is to make them structured notices (`{level, code, message}`). `code` is a stable identifier (`experiments-enabled`, `unsupported-config-files`, …) that an agent plugin can act on. Plugin `warning` diagnostics from `configure()` become notices too. Delivering notices to plugins is *future*; in the first iteration the host handles them itself, as described under Who renders.
+The implemented shape is `{id, source, level, message, scope}`. Levels are `info`, `warning`, and `error`; severity alone does not fail tests or set a failure exit status. Source and ID identify one retained notice: identical publications are suppressed and changed publications replace it in place. Session scope survives reruns; run and file scopes expire at the next run. Publications for an older run are ignored.
 
-`message` may contain ANSI styling, as today's output does, so reporters that render to a terminal can use it as is. As with event text (see [Events](#events)), plugins that don't render to a terminal, like the agent reporter or TAP comments, strip it themselves using `stripVTControlCharacters()`. There's no separate `plain` version. When the host itself writes a notice to stderr, it strips the styling if stderr doesn't support color, since the styling is applied using the main process's color settings, which are decided by stdout.
+Every active plugin receives `publishNotice()` independently of its capabilities. It sends notices through the parent control channel, not the run broadcast stream. The host supplies the trusted plugin namespace as the source; a plugin cannot impersonate another source. Invalid notices take the existing fatal protocol-failure path.
+
+```js
+protocol.publishNotice({
+	id: 'service-status',
+	level: 'info',
+	message: 'Service is ready',
+});
+```
+
+Omitting `scope` means session scope. Use `{type: 'run', runId}` for a run, or `{type: 'file', runId, testFile}` for a file. Run IDs are positive integers from run messages and `testFile` is absolute. This publication API does not implement service/container monitoring or a public IDE interface.
+
+Messages may contain ANSI SGR styling. The renderer preserves styling when color is enabled, removes other terminal controls, preserves newlines and tabs, and applies its own severity colors. No separate `plain` field is needed.
 
 - **Buffering.** Notices produced before `configure` completes, which includes the config-loading ones that print before argv is even parsed, are buffered by the host. If startup fails, the buffer is flushed to stderr, before the error message. Otherwise it's handled once claims are resolved.
-- **Who renders.** In the first iteration: if a plugin claims stdout, the host writes notices to stderr. Without a claimant, the built-in default reporter keeps printing them as today. *Future:* a plugin opts in with `receivesNotices` in its `configure()` result. If a stdout-claiming plugin has opted in, it's responsible for rendering notices, otherwise the host still writes them to stderr. Observers that opted in, such as a plugin that writes a results file, get them too, regardless of who renders them.
-- **Delivery (*future*).** Notices travel in the broadcast stream as `notice` messages, after `ready` and before the first `run-start`, with `seq` like everything else. They aren't run-scoped.
-- **TAP.** The TAP plugin doesn't opt in, so its notices go to stderr. For TAP users this changes the experiments warning from "suppressed" to "shown on stderr". It also fixes the config messages that currently reach stdout ahead of the TAP stream.
+- **Who renders.** If a plugin claims stdout, the host broadcasts notices to active reporter plugins, and the stdout claimant is responsible for rendering them. Otherwise the default reporter prints them safely around progress; interaction retains them in a dedicated view and the verbose output view without stealing test selection. Pending notices can still go to stderr with a startup error.
+- **Delivery to plugins.** Notice messages carry the source, ID, level, message, and scope. They can arrive before the first run or during a run. Notice publications are deduplicated and changed publications replace retained entries in the host; scope expiry is not currently broadcast.
+- **TAP.** The TAP plugin renders notices as comments, after the TAP version line, leaving stderr for worker output.
 
 ## Flags
 
@@ -156,7 +168,7 @@ The host posts `RunMessage`s on a `BroadcastChannel` whose name is random per pr
 
 ## Plan
 
-`RunPlan` carries only what the TAP reporter needs: `titlePrefixes`. It's a lookup from test file to its display-shortened path segments, computed by the host (using the logic in `lib/reporters/prefix-title.js`, refactored to return the segments), and left empty when titles shouldn't be prefixed, i.e. when there's a single file. So plugins don't need `files`, `extensions` or `filePathPrefix`, don't reimplement AVA's shortening rules and don't decide when to prefix. A plugin looks up `titlePrefixes.get(testFile) ?? []`, then joins and styles the result. Relative file names for messages come from `testFile` and the protocol's `projectDir`.
+`RunPlan` carries only what the TAP reporter needs: `titlePrefixes`. It's a lookup from test file to its display-shortened path segments, computed by the host (using the logic in `lib/reporter/prefix-title.js`, refactored to return the segments), and left empty when titles shouldn't be prefixed, i.e. when there's a single file. So plugins don't need `files`, `extensions` or `filePathPrefix`, don't reimplement AVA's shortening rules and don't decide when to prefix. A plugin looks up `titlePrefixes.get(testFile) ?? []`, then joins and styles the result. Relative file names for messages come from `testFile` and the protocol's `projectDir`.
 
 `failFastEnabled` used to be on the plan, it's now the `failFast` marker on `worker-finished` (see Events).
 
@@ -174,10 +186,10 @@ Instead, the host runs an adapter that maps the internal events to a separate vo
 - **Only what TAP handles for now.** `selected-test`, `test-passed`, `test-failed`, `hook-finished`, `hook-failed`, `uncaught-exception`, `unhandled-rejection`, `missing-ava-import`, `process-exit`, `timeout`, `internal-error`, `worker-failed`, `worker-finished`, `worker-stdout` and `worker-stderr`. The default reporter also handles `interrupt` (covered by `run-end` with reason `interrupted`, but its `pendingTests` isn't carried yet), `line-number-selection-error` and `shared-worker-error`, and reads snapshot counts from `stats`. `declared-test`, `test-register-log-reference`, `starting`, `touched-files` and `accessed-snapshots` are internal. All of that can be added later.
 - **`pendingTestsLogs` is left out.** TAP doesn't use it. It's how `RunStatus` attaches logs for pending tests to `timeout`/`process-exit`/`interrupt`.
 - **`end` is gone.** `run-end` replaces it.
-- **ANSI in event text.** Text from the test workers (`logs`, the formatted parts of `err`, such as `formattedDetails`) is styled by the workers' chalk, which is at the same color level as `terminal.stdout.colorLevel` (`chalkOptions`), and `t.log()` formats non-string values with concordance's themed output. Events carry it as is, and so do notices (see [Notices](#notices)). We considered carrying a `plain` version next to it and decided against it:
+- **ANSI in event text.** Text from the test workers (`logs`, the formatted parts of `err`, such as `formattedDetails`) is styled by the workers' chalk, which is at the same color level as `terminal.stdout.colorLevel` (`chalkOptions`), and `t.log()` formats non-string values with concordance's themed output. Events carry it as is; notice messages may also carry SGR styling (see [Notices](#notices)). We considered carrying a `plain` version next to event text and decided against it:
   - `err` is a deep structure (`formattedCause`, `formattedDetails`, nested `errors`), so doubling every styled string means a parallel structure or a wrapper type on all of them. Logs alone would be `{text, plain}` pairs, and they'd be sent to every plugin including those that render color.
   - Stripping is one call to Node's `stripVTControlCharacters()`, which the TAP reporter already uses for titles and errors. It's a no-op at color level 0. Note that TAP doesn't strip logs today (`supertap` only strips the title, not comments), so with forced color its `t.log()` output contains ANSI. Stripping them in the plugin is a small behavior change, which is worth making, as TAP output shouldn't contain escape codes.
-  - Notices follow the same rule, for consistency. They used to have a `plain` field because they're a single host-produced string, but one rule is easier to remember than two.
+  - Notices retain safe SGR styling while the host removes other terminal controls. See [Notices](#notices).
 
   If plugins turn out to get this wrong in practice, the host could strip for plugins that opt out of styling, with a `configure()` result flag, and only then would a `plain`-style field be worth the cost.
 - **Forward compatibility.** Plugins must ignore event types and fields they don't know. Within a protocol level types and fields are only added.
@@ -282,8 +294,6 @@ type Terminal = {
 
 type ConfigureResult = {
 	/* … */
-	// Opt in to `notice` messages. A stdout-claiming plugin that opts in renders them, otherwise AVA writes them to stderr.
-	readonly receivesNotices?: boolean;
 	readonly contributions?: Contributions;
 };
 
@@ -295,14 +305,6 @@ type Contributions = {
 	// Extension point: globs, require hooks.
 };
 
-type Notice = {
-	readonly level: 'info' | 'warning';
-	readonly code: string; // Stable identifier, e.g. `experiments-enabled`.
-	readonly message: string; // May contain ANSI styling.
-};
-
-// Added to `RunMessage`: not run-scoped, sent after `ready` and before the first `run-start`, only to opted-in plugins.
-type NoticeMessage = {readonly type: 'notice'; readonly notice: Notice};
 ```
 
 Also future:

@@ -1,4 +1,5 @@
 import {once} from 'node:events';
+import {appendFileSync} from 'node:fs';
 import process from 'node:process';
 import {setTimeout} from 'node:timers/promises';
 import {BroadcastChannel} from 'node:worker_threads';
@@ -6,6 +7,14 @@ import {BroadcastChannel} from 'node:worker_threads';
 const parameters = new URL(import.meta.url).searchParams;
 const scenario = parameters.get('scenario') ?? 'normal';
 const namespace = parameters.get('namespace') ?? 'sample';
+const isPassive = ['passive', 'passive-failure', 'passive-end-failure', 'passive-stream-failure', 'passive-idle-failure'].includes(scenario);
+const write = text => {
+	if (isPassive && process.env.PLUGIN_TEST_TRACE) {
+		appendFileSync(process.env.PLUGIN_TEST_TRACE, text);
+	} else {
+		process.stdout.write(text);
+	}
+};
 
 export default async function plugin({negotiateProtocol}) {
 	if (scenario === 'import-error') {
@@ -20,7 +29,7 @@ export default async function plugin({negotiateProtocol}) {
 	const negotiation = negotiateProtocol([scenario.startsWith('unsupported') ? 'unsupported' : 'experimental'], {
 		version: '1.0.0',
 		namespace: scenario === 'namespace' ? 'wrong' : namespace,
-		capabilities: scenario === 'capability' ? ['future'] : (scenario === 'claim-capability' ? [] : ['reporter']),
+		capabilities: scenario === 'capability' ? ['future'] : (['claim-capability', 'notice-only'].includes(scenario) ? [] : ['reporter']),
 		flags: scenario === 'no-flags'
 			? undefined
 			: {
@@ -35,8 +44,10 @@ export default async function plugin({negotiateProtocol}) {
 
 			return {
 				active: scenario !== 'inactive' && scenario !== 'inactive-cleanup' && scenario !== 'inactive-exit-one',
-				claims: scenario === 'no-stdout' ? [] : ['stdout'],
-				diagnostics: scenario.startsWith('diagnostic') ? [{level: 'error', message: 'invalid options'}] : [],
+				...scenario !== 'notice-only' && {claims: scenario === 'no-stdout' || isPassive ? [] : ['stdout']},
+				diagnostics: scenario === 'notices'
+					? [{level: 'warning', message: 'Startup notice'}]
+					: (scenario.startsWith('diagnostic') ? [{level: 'error', message: 'invalid options'}] : []),
 			};
 		},
 	});
@@ -54,7 +65,12 @@ export default async function plugin({negotiateProtocol}) {
 		}
 	}
 
-	process.stdout.write(`${JSON.stringify({context, forceColor: process.env.FORCE_COLOR, identifier: protocol.identifier})}\n`);
+	if (scenario === 'notice-only') {
+		protocol.publishNotice({id: 'service', level: 'info', message: 'Notice-only plugin is ready'});
+		return;
+	}
+
+	write(`${JSON.stringify({context, forceColor: process.env.FORCE_COLOR, identifier: protocol.identifier})}\n`);
 	if (scenario === 'ready-hang') {
 		return;
 	}
@@ -69,18 +85,62 @@ export default async function plugin({negotiateProtocol}) {
 	}
 
 	const control = scenario === 'multiple' ? new BroadcastChannel(context.options.controlChannel) : undefined;
-	const observe = async (messages, index) => {
+	const observe = async (messages, index) => { // eslint-disable-line complexity
 		for await (const message of messages) {
+			if (scenario === 'invalid-notice') {
+				protocol.publishNotice({id: 'invalid', level: 'fatal', message: 'Invalid'});
+			}
+
+			if (scenario === 'notices' && message.type === 'run-start') {
+				const notice = {
+					id: 'service', source: 'ava', level: 'info', message: 'Waiting for service', scope: {type: 'run', runId: message.runId},
+				};
+				protocol.publishNotice(notice);
+				protocol.publishNotice(notice);
+			}
+
+			if (scenario === 'notices' && message.type === 'event') {
+				protocol.publishNotice({
+					id: 'service', level: 'info', message: 'Service ready', scope: {type: 'run', runId: message.runId},
+				});
+				protocol.publishNotice({
+					id: 'file', level: 'error', message: 'File notice', scope: {type: 'file', runId: message.runId, testFile: message.event.testFile},
+				});
+			}
+
 			const released = scenario === 'multiple' && index === 1 && (message.type === 'run-end' || message.type === 'end-of-stream')
 				? once(control, 'message')
 				: undefined;
-			process.stdout.write(`${JSON.stringify({index, type: message.type, seq: message.seq})}\n`);
+			write(`${JSON.stringify({
+				index, type: message.type, seq: message.seq, runId: message.runId,
+				...message.type === 'notice' && {notice: message.notice},
+				...message.type === 'run-end' && {suggestedExitCode: message.suggestedExitCode},
+			})}\n`);
 			if (scenario === 'early') {
 				return;
 			}
 
 			if (scenario === 'crash' || scenario === 'no-stdout') {
 				throw new Error('observation failed');
+			}
+
+			if (scenario === 'passive-failure' && message.type === 'run-start' && message.runId === 2) {
+				throw new Error('observation failed during rerun');
+			}
+
+			if (scenario === 'passive-end-failure' && message.type === 'run-end') {
+				await setTimeout(50);
+				throw new Error('observation failed at run end');
+			}
+
+			if (scenario === 'passive-stream-failure' && message.type === 'end-of-stream') {
+				throw new Error('observation failed at stream end');
+			}
+
+			if (scenario === 'passive-idle-failure' && message.type === 'run-end') {
+				globalThis.setTimeout(() => {
+					throw new Error('observation failed while idle');
+				}, 50);
 			}
 
 			if (scenario === 'fail-fast-crash' && message.type === 'event' && message.event.type === 'test-failed') {

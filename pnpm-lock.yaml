@@ -236,9 +236,6 @@ importers:
       currently-unhandled:
         specifier: ^0.4.1
         version: 0.4.1
-      debug:
-        specifier: ^4.4.3
-        version: 4.4.3(supports-color@10.2.2)
       emittery:
         specifier: ^2.2.0
         version: 2.2.0
@@ -290,12 +287,21 @@ importers:
       slash:
         specifier: ^5.1.0
         version: 5.1.0
+      slice-ansi:
+        specifier: ^9.0.1
+        version: 9.0.1
       stack-utils:
         specifier: ^2.0.6
         version: 2.0.6
+      string-width:
+        specifier: ^8.3.0
+        version: 8.3.0
       supertap:
         specifier: ^3.0.1
         version: 3.0.1
+      supports-hyperlinks:
+        specifier: ^4.6.0
+        version: 4.6.0
       temp-dir:
         specifier: ^3.0.0
         version: 3.0.0

@@ -9,5 +9,6 @@ export default { // eslint-disable-line import-x/no-anonymous-default-export
 	},
 	environmentVariables: {
 		AVA_FAKE_SCM_ROOT: '.fake-root', // This is an internal test flag.
+		TEST_AVA_DEBUG_TIMEOUT: 'true',
 	},
 };

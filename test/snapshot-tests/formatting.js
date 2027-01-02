@@ -28,10 +28,11 @@ test('multiline snapshot label should be formatted correctly in the report', asy
 test('test title should be normalized in stdout', async t => {
 	await withTemporaryFixture(resolveFixtureDirectory('normalized-title-in-stdout'), async cwd => {
 		// Run test fixture
-		const result = await fixture(['--update-snapshots'], {
+		const result = await fixture(['--update-snapshots', '--verbose'], {
 			cwd,
 			env: {
 				AVA_FORCE_CI: 'not-ci',
+				NODE_NO_WARNINGS: '1',
 			},
 		});
 
@@ -39,7 +40,6 @@ test('test title should be normalized in stdout', async t => {
 		t.snapshot(
 			result.stdout
 				.replaceAll(os.EOL, '\n')
-				.replaceAll(mainSymbols.info, fallbackSymbols.info) // eslint-disable-line unicorn/no-unsafe-string-replacement
 				.replaceAll(mainSymbols.tick, fallbackSymbols.tick), // eslint-disable-line unicorn/no-unsafe-string-replacement
 			'stdout',
 		);

@@ -60,7 +60,7 @@ test('one', t => {
 
 	const run = () => execa(process.execPath, [cliPath, '--no-color'], {cwd, env: {AVA_FORCE_CI: 'not-ci'}, reject: false});
 	return run().then(result => {
-		t.match(result.stdout, /1 test passed/);
+		t.match(result.stdout, /PASS 1 passed/);
 
 		fs.writeFileSync(path.join(cwd, 'test.js'), `${initial}
 test('two', t => {
@@ -68,7 +68,7 @@ test('two', t => {
 })`);
 		return run();
 	}).then(result => {
-		t.match(result.stdout, /2 tests passed/);
+		t.match(result.stdout, /PASS 2 passed/);
 
 		fs.writeFileSync(path.join(cwd, 'test.js'), `${initial}
 test('two', t => {
@@ -77,7 +77,7 @@ test('two', t => {
 
 		return run();
 	}).then(result => {
-		t.match(result.stdout, /1 test failed/);
+		t.match(result.stdout, /1 failed/);
 	});
 });
 
@@ -101,7 +101,7 @@ test('outdated snapshot version can be updated', t => {
 
 	execCli(['test.js', '--update-snapshots'], {dirname: 'fixture/snapshots', env: {AVA_FORCE_CI: 'not-ci'}}, (error, stdout) => {
 		t.error(error);
-		t.match(stdout, /2 tests passed/);
+		t.match(stdout, /PASS 2 passed/);
 		t.end();
 	});
 });
@@ -188,7 +188,7 @@ test('snapshots infer their location and name from sourcemaps', t => {
 			verifySnapFixtureFiles(x);
 		}
 
-		t.match(stdout, /6 tests passed/);
+		t.match(stdout, /PASS 6 passed/);
 		t.end();
 	});
 });
@@ -234,7 +234,7 @@ test('snapshots resolved location from "snapshotDir" in AVA config', t => {
 			verifySnapFixtureFiles(x);
 		}
 
-		t.match(stdout, /6 tests passed/);
+		t.match(stdout, /PASS 6 passed/);
 		t.end();
 	});
 });

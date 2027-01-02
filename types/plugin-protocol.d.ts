@@ -84,7 +84,39 @@ export namespace Plugin {
 	`configure()`, which gets a `ConfigureContext` instead, since the plugin isn't known to be active yet.
 	*/
 	export type Protocol<Capabilities extends Capability = Capability> = ProtocolInfo
+		& NoticeProtocol
 		& ('reporter' extends Capabilities ? ReporterProtocol : unknown);
+
+	export type Notice = {
+		/**
+		Stable within this plugin. Publishing the same ID replaces its retained notice, without changing its position.
+		Unchanged notices are not printed again.
+		*/
+		readonly id: string;
+		/**
+		Presentation severity, not a failed test or an instruction to abort. Fatal errors must still reject or throw.
+		*/
+		readonly level: 'info' | 'warning' | 'error';
+		/**
+		Text may include ANSI SGR styling. AVA strips it when color is disabled and removes other terminal controls.
+		*/
+		readonly message: string;
+		/**
+		Session notices survive reruns. Run and file notices expire when another run starts; late notices for an older
+		run are ignored. Defaults to session scope.
+		*/
+		readonly scope?: {readonly type: 'session'}
+			| {readonly type: 'run'; readonly runId: number}
+			| {readonly type: 'file'; readonly runId: number; readonly testFile: string};
+	};
+
+	export type NoticeProtocol = {
+		/**
+		Publishes a notice after activation, including during a run. AVA assigns this plugin as the source, retains it
+		separately from test results. A reporter that owns stdout receives notices through `observe()`.
+		*/
+		publishNotice(notice: Notice): void;
+	};
 
 	/**
 	The parts of the protocol for plugins with the `reporter` capability.
@@ -346,6 +378,10 @@ export namespace Plugin {
 		*/
 		readonly type: 'lifecycle-function-finished';
 		/**
+		Identifies this hook invocation for `test-output` events from the same file and run.
+		*/
+		readonly outputId: number;
+		/**
 		Absolute path of the test file.
 		*/
 		readonly testFile: string;
@@ -367,6 +403,10 @@ export namespace Plugin {
 		A setup function, postcondition, or setup teardown failed.
 		*/
 		readonly type: 'lifecycle-function-failed';
+		/**
+		Identifies this hook invocation for `test-output` events from the same file and run.
+		*/
+		readonly outputId: number;
 		/**
 		Identifies failures in `afterEach` or `after` postconditions, including their `.always` variants.
 		Absent for setup and teardown failures.
@@ -528,6 +568,16 @@ export namespace Plugin {
 		readonly failFast: boolean;
 	} | {
 		/**
+		Output from a labeled writable stream. It may arrive after the test or hook has finished.
+		*/
+		readonly type: 'test-output';
+		readonly testFile: string;
+		readonly context?: {readonly type: 'test'; readonly title: string}
+			| {readonly type: 'hook'; readonly title: string; readonly id: number};
+		readonly label: string;
+		readonly chunk: Uint8Array;
+	} | {
+		/**
 		Output written by the worker. `worker-stdout` is its stdout, `worker-stderr` its stderr.
 		*/
 		readonly type: 'worker-stdout' | 'worker-stderr';
@@ -652,6 +702,12 @@ export namespace Plugin {
 		*/
 		readonly suggestedExitCode: number;
 		readonly sync: true;
+	} | {
+		/**
+		A notice to display when this reporter owns stdout. Notices may arrive before the first run.
+		*/
+		readonly type: 'notice';
+		readonly notice: Notice & {readonly source: string; readonly scope: NonNullable<Notice['scope']>};
 	} | {
 		/**
 		The last message. Watch mode produces many runs but a single end of stream. AVA waits for the handler to return,
