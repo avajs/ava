@@ -255,3 +255,7 @@ npx ava --node-arguments="--throw-deprecation --zero-fill-buffers"
 ```
 
 **Only pass trusted values.**
+
+## Randomizing test file order
+
+Use `--randomize` to shuffle the order in which test files run. AVA prints the seed it used, for example `Randomized test file order with seed 1234`. Pass that seed back with `--seed=1234` to reproduce the same order; `--seed` implies `--randomize`. Only the order of test files is shuffled, not the tests within a file. `--randomize` cannot be combined with the `sortTestFiles` configuration.
