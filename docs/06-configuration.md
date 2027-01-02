@@ -330,3 +330,7 @@ export default {
 ```
 
 Unlike `filterNodeArgumentsForWorkerThreads`, this also applies to worker processes. Arguments passed using `--node-arguments` are not filtered.
+
+## `randomize` and `seed`
+
+Set `randomize: true` to shuffle test file order, and `seed` to a non-negative integer to reproduce a specific order. The seed used is printed when AVA starts. These correspond to the `--randomize` and `--seed` command-line flags, and cannot be combined with `sortTestFiles`.
