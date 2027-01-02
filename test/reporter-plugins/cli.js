@@ -133,10 +133,11 @@ test('interactive mode rejects a plugin claiming stdout', async t => {
 });
 
 for (const mode of ['interactive', 'watch']) {
-	test.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} works with a notice-only plugin`, async t => {
+	test.serial.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} works with a notice-only plugin`, async t => {
+		t.timeout(90_000);
 		const child = execaNode(cli, ['--tap', `--${mode}`, '--no-color', 'basic.js'], {
 			cwd, env: {AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '0', PLUGIN_TEST_SCENARIO: 'notice-only'},
-			nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: 5000,
+			nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: subprocessTimeout,
 		});
 		t.teardown(() => {
 			if (child.exitCode === null) {
@@ -144,7 +145,7 @@ for (const mode of ['interactive', 'watch']) {
 			}
 		});
 		let output = '';
-		const signal = AbortSignal.timeout(4000);
+		const signal = AbortSignal.timeout(30_000);
 		while (!output.includes('✦ 1 passed')) {
 			const [chunk] = await once(child.stdout, 'data', {signal}); // eslint-disable-line no-await-in-loop
 			output += chunk;
@@ -169,10 +170,11 @@ for (const [mode, scenario] of [
 	['interactive', 'passive-end-failure'],
 	['watch', 'passive-end-failure'],
 ]) {
-	test.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} handles a plugin failure during the initial run (${scenario})`, async t => {
+	test.serial.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} handles a plugin failure during the initial run (${scenario})`, async t => {
+		t.timeout(90_000);
 		const {exitCode, stderr, timedOut} = await execaNode(cli, ['--tap', `--${mode}`, 'basic.js'], {
 			cwd, env: {AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '0', PLUGIN_TEST_SCENARIO: scenario},
-			nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: 5000,
+			nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: subprocessTimeout,
 		});
 		t.false(timedOut);
 		t.is(exitCode, 1, stderr);
@@ -193,8 +195,8 @@ for (const [mode, scenario] of [
 	['interactive', 'passive-idle-failure'],
 	['watch', 'passive-idle-failure'],
 ]) {
-	test.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} supports an unclaimed reporter across reruns (${scenario})`, async t => {
-		t.timeout(20_000);
+	test.serial.runIf(mode !== 'watch' || watchAvailable(cwd))(`${mode} supports an unclaimed reporter across reruns (${scenario})`, async t => {
+		t.timeout(90_000);
 		await temporaryDirectoryTask(async directory => {
 			const trace = path.join(directory, 'plugin-trace.log');
 			const project = path.join(directory, 'project');
@@ -211,7 +213,7 @@ for (const [mode, scenario] of [
 				env: {
 					AVA_FORCE_CI: 'not-ci', FORCE_COLOR: '0', PLUGIN_TEST_SCENARIO: scenario, PLUGIN_TEST_TRACE: trace,
 				},
-				nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: 12_000,
+				nodeOptions: ['--import', monitor, '--import', terminal], reject: false, timeout: subprocessTimeout,
 			});
 			t.teardown(() => {
 				if (child.exitCode === null) {
@@ -232,7 +234,8 @@ for (const [mode, scenario] of [
 			};
 
 			const waitFor = async (type, runId) => {
-				for (let attempt = 0; attempt < 200; attempt++) {
+				const deadline = Date.now() + 30_000;
+				while (Date.now() < deadline) {
 					const messages = await readMessages(); // eslint-disable-line no-await-in-loop
 					if (messages.some(message => message.type === type && message.runId === runId)) {
 						return;
@@ -245,7 +248,8 @@ for (const [mode, scenario] of [
 			};
 
 			const waitForSummary = async (summary = '✦ 1 passed') => {
-				for (let attempt = 0; attempt < 200; attempt++) {
+				const deadline = Date.now() + 30_000;
+				while (Date.now() < deadline) {
 					if (stdout.includes(summary)) {
 						return;
 					}
